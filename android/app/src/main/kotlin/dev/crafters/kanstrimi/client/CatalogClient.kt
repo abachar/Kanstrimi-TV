@@ -4,6 +4,7 @@ import dev.crafters.kanstrimi.contract.Card
 import dev.crafters.kanstrimi.contract.CatalogRow
 import dev.crafters.kanstrimi.contract.Channel
 import dev.crafters.kanstrimi.contract.ChannelGroup
+import dev.crafters.kanstrimi.contract.Connection
 import dev.crafters.kanstrimi.contract.ContentItem
 import dev.crafters.kanstrimi.contract.ContentKind
 import dev.crafters.kanstrimi.contract.DynamicRange
@@ -39,6 +40,8 @@ sealed class CatalogException(message: String) : Exception(message) {
     class Offline(detail: String) : CatalogException("Serveur injoignable · $detail")
     /** The server answered an error of its own, or something unexpected. */
     class Server(message: String) : CatalogException(message)
+    /** 409 `busy`: every provider asked for is playing on another device of the home; `message` says who plays. */
+    class Busy(message: String) : CatalogException(message)
     /** The answer does not match the contract. */
     class Decoding(detail: String) : CatalogException("Réponse illisible · $detail")
 }
@@ -130,6 +133,14 @@ interface CatalogClient {
     suspend fun rememberVariant(id: String, variantId: String)
     /** `DELETE /playback/{id}/variant`: the title starts on the best variant again. */
     suspend fun forgetVariant(id: String)
+
+    /**
+     * `PUT /connections/{session}`: a player asks before it opens a stream of `id` (and again every 30 s while it
+     * plays): `variants` = the one it wants, then those it would take instead. Throws `CatalogException.Busy`.
+     */
+    suspend fun claimConnection(session: String, id: String, variants: List<String>): Connection
+    /** `DELETE /connections/{session}`: the player stopped. */
+    suspend fun releaseConnection(session: String)
 }
 
 /** `tmdb:tv:…` and `fallback:series:…` are series, the rest are movies. */

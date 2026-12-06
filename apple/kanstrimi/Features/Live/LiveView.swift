@@ -154,8 +154,9 @@ struct LiveView: View {
     /// shows the variant the channel would start in: « TF1 » switched to FHD previews in FHD.
     private func showPreview(_ c: Channel) {
         let variants = focusedDetail?.id == c.id ? focusedDetail?.variants ?? c.variants : c.variants
-        guard metrics.liveColumns, let url = env.player.startChoice(c.id, variants: variants, remembered: c.remembered)?.variant.streamURL else { return }
-        preview.show(c.id, url: url)
+        guard metrics.liveColumns, let v = env.player.startChoice(c.id, variants: variants, remembered: c.remembered)?.variant,
+              v.streamURL != nil else { return }
+        preview.show(c.id, variant: v, fallbacks: env.player.chooser.fallbacks(for: v, in: variants), gate: env.player.previewGate)
     }
 
     /// Phone: the selected category as a button whose menu lists them all, Récentes, Les plus regardées and Favoris first,
@@ -351,9 +352,10 @@ struct LiveView: View {
             VideoSurface(view: preview.videoView)
             if preview.channelID == nil || !preview.hasImage {
                 VStack(spacing: 10) {
-                    Image(systemName: "tv").font(.system(size: 50)).foregroundStyle(Theme.secondary)
-                    Text(preview.channelID == nil ? (Platform.isTV ? "Aperçu de la chaîne focalisée" : "Aperçu de la chaîne choisie") : "Ouverture du flux… ≈ 2 s")
-                        .font(.callout).foregroundStyle(Theme.secondary)
+                    Image(systemName: preview.busy == nil ? "tv" : "person.2.fill").font(.system(size: 50)).foregroundStyle(Theme.secondary)
+                    Text(preview.busy ?? (preview.channelID == nil ? (Platform.isTV ? "Aperçu de la chaîne focalisée" : "Aperçu de la chaîne choisie")
+                                                                    : "Ouverture du flux… ≈ 2 s"))
+                        .font(.callout).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
                 }
             }
         }
@@ -376,33 +378,49 @@ struct LiveView: View {
 final class LivePreview {
     private(set) var channelID: ContentID?
     private(set) var hasImage = false
+    /// Its provider plays on another device (the server's words): nothing opened.
+    private(set) var busy: String?
     @ObservationIgnored private var core: PlayerCore?
+    /// The player's hold for the preview (`PlayerService.previewGate`): asked before opening, let go at the stop.
+    @ObservationIgnored private var gate: (any ConnectionGate)?
+    @ObservationIgnored private var pending: (variant: Variant, fallbacks: [Variant])?
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var streamURL: URL?
-    @ObservationIgnored private var pendingURL: URL?
     /// Reloads of the current channel after a source reset: one at most, then the placeholder stays.
     @ObservationIgnored private var resets = 0
 
     /// The surface of the preview, created with it.
     var videoView: AetherPlayerView { makeCore().videoView }
 
-    func show(_ id: ContentID, url: URL) {
+    /// Opens `variant` of channel `id` once the focus rests on it, on the provider the server says is free (`fallbacks`
+    /// in its place when another device plays the first), else says who plays.
+    func show(_ id: ContentID, variant: Variant, fallbacks: [Variant], gate: any ConnectionGate) {
         if id == channelID {
             // Not started yet: a fresher link (the channel's detail, asked at focus) replaces the list's.
-            if debounce != nil { pendingURL = url }
+            if debounce != nil { pending = (variant, fallbacks) }
             return
         }
         stop()
+        self.gate = gate
         channelID = id
         resets = 0
-        pendingURL = url
+        pending = (variant, fallbacks)
         debounce = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
-            guard let self, !Task.isCancelled, let url = pendingURL else { return }
+            guard let self, !Task.isCancelled, let pending else { return }
             debounce = nil
-            streamURL = url
-            start(url)
+            gate.acquire(id, wanted: pending.variant, fallbacks: pending.fallbacks) { [weak self] outcome in
+                guard let self, channelID == id else { return }
+                switch outcome {
+                case .granted(let v, _):
+                    guard let url = v.streamURL else { return }
+                    streamURL = url
+                    start(url)
+                case .busy(let message):
+                    busy = message
+                }
+            }
         }
     }
 
@@ -411,8 +429,10 @@ final class LivePreview {
         debounce?.cancel(); debounce = nil
         core?.engine.volume = 0
         core?.stop()
+        gate?.release()
         streamURL = nil
-        pendingURL = nil
+        pending = nil
+        busy = nil
         channelID = nil
         hasImage = false
     }

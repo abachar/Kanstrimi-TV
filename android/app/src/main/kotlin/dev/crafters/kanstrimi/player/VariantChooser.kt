@@ -71,6 +71,17 @@ class VariantChooser(
         return after.firstOrNull { it.id != failed.id && !isFailed(it.id) }
     }
 
+    /**
+     * What the player would take instead of `wanted` when its provider is playing on another device of the home,
+     * sent after it to `PUT /connections`: the other variants of its language that play and have not failed here
+     * lately, the equivalent ones first, then the rest in the server's order.
+     */
+    fun fallbacks(wanted: Variant, variants: List<Variant>): List<Variant> {
+        val others = variants.filter { it.isPlayable && it.id != wanted.id && it.language == wanted.language && !isFailed(it.id) }
+        val (same, rest) = others.partition { VariantKey(it) == VariantKey(wanted) }
+        return same + rest
+    }
+
     /** Every other variant that plays, in the server's order: what the failure dialog offers. */
     fun alternatives(current: Variant, variants: List<Variant>): List<Variant> = variants.filter { it.isPlayable && it.id != current.id }
 

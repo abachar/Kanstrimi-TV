@@ -8,7 +8,7 @@ cd "${0:A:h}"
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 ADB=$SDK/platform-tools/adb
 APP=dev.crafters.kanstrimi
-SCREENS=(Appairage Qui-regarde Profil Accueil Direct Films Series Recherche Recherche-resultats Fiche-film Fiche-film-variantes Fiche-serie Reglages Lecteur-pause Lecteur-chargement Lecteur-echec Lecteur-variantes Lecteur-episode-suivant Lecteur-passer-intro Lecteur-direct)
+SCREENS=(Appairage Qui-regarde Profil Accueil Direct Films Series Recherche Recherche-resultats Fiche-film Fiche-film-variantes Fiche-serie Reglages Lecteur-pause Lecteur-chargement Lecteur-echec Lecteur-occupe Lecteur-variantes Lecteur-episode-suivant Lecteur-passer-intro Lecteur-direct)
 screen=$1; stamp=${2:-$(date +%Y-%m-%d_%H-%M-%S)}
 if [[ -z $screen ]] || (( ! ${SCREENS[(Ie)$screen]} )); then echo "usage: shot.sh <écran>"; echo "écrans : ${SCREENS[*]}"; exit 1; fi
 
@@ -41,6 +41,7 @@ case $screen in
   Lecteur-pause)            extras+=(--ez debug.autopair true --es debug.play tmdb:movie:603 --es debug.playerState vodPaused) ;;
   Lecteur-chargement)       extras+=(--ez debug.autopair true --es debug.play tmdb:movie:603 --es debug.playerState opening) ;;
   Lecteur-echec)            extras+=(--ez debug.autopair true --es debug.play tmdb:movie:603 --es debug.playerState failure) ;;
+  Lecteur-occupe)           extras+=(--ez debug.autopair true --es debug.play tmdb:movie:603 --es debug.playerState busy) ;;
   Lecteur-variantes)        extras+=(--ez debug.autopair true --es debug.play tmdb:movie:603 --es debug.playerState variants) ;;
   Lecteur-episode-suivant)  extras+=(--ez debug.autopair true --es debug.play tmdb:tv:1396:s01e01 --es debug.playerState nextEpisode) ;;
   Lecteur-passer-intro)     extras+=(--ez debug.autopair true --es debug.play tmdb:tv:1396:s01e01 --es debug.playerState skipIntro) ;;

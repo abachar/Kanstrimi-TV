@@ -15,9 +15,9 @@ Tab S9 ; la vidéo par MediaCodec, HDR10+ natif, pas de Dolby Vision sur cet app
 | `app/` | `KanstrimiApplication` (cache disque des images), `AppEnvironment` (préférences, appareil, client, info du serveur, notice, moteur et service du lecteur, `progressRevision`, `open(id)` / `navigate(route)` ; pour le Direct : `liveVariant`, `guide`, `nowPlaying`, `watchChannel`), `LiveStores.kt` (`LiveGuide` : la règle du programme en cours ; `ChannelCache` : `GET /channels/{id}` gardé une minute ; `RecentChannels` : les 20 chaînes récentes du profil, `recent_rank` de `/channels` plus les zaps du moment, en mémoire), `Navigation.kt` (`Route`, `Navigator` : une pile d'écrans par onglet, tenue à la main), `DeviceStore` (jeton et code), `Preferences` (le serveur, le nom, la démo, et une copie des réglages du profil que le lecteur lit par `PlaybackPreferences`), `MainActivity` (hooks `debug.*`). |
 | `ui/` | `RootView` (appairage puis onglets, le lecteur par-dessus quand `player.isPresented`, notice), `MainTabs` (`NavigationSuiteScaffold` ; chaque onglet visité et chaque écran sous le sommet de sa pile restent composés mais ni mesurés ni dessinés, pour garder données et défilement), `Metrics.kt` (largeur d'affiche, marge, colonnes, lues de la largeur de la fenêtre : six affiches en paysage, cinq en portrait ; `LocalMetrics`), `Cards.kt` et `UpNextCard` (cartes bêtes : un `ContentItem` ou un `ChannelItem` et une action, le parent donne la largeur ; `MenuPoster` ajoute le menu d'appui long Lecture / Voir la fiche ; `ChannelCard`, `ProgrammeCard`), `ChannelViews.kt` (`LoadedChannelCard` : la carte nourrie de ce que l'appareil sait de la chaîne, `channelItem`, `ChannelRow`), `VariantList.kt` (`VariantMarks`, `VariantList`, `VariantRow`), `Pieces.kt` (badges, art, logo ou titre, `ChannelLogo`, états, `LoadedScreen`, bouton Retour, heures et « il y a … »), `theme/`. |
 | `features/` | Un dossier par écran : `home`, `live` (le Direct en trois colonnes : catégories, chaînes, aperçu et programme), `catalog` (Films et Séries, grille paginée et filtres, sagas, acteur ; `Paginator`), `search`, `detail` (fiche film et série, épisodes, distribution, feuille des variantes), `pairing`, `settings`. |
-| `player/` | Le lecteur, service transverse unique, calqué sur `apple/kanstrimi/Player/` : `PlayerService` (phases, variantes, pannes, marqueurs, suite, progression, direct et zapping ; il parle au moteur par `PlaybackEngine`, que les tests remplacent), `ExoPlaybackEngine` (un ExoPlayer, session média, pistes, cues), `MpvPlaybackEngine` + `MpvSurface` (libmpv, pour ce qu'ExoPlayer ne décode pas), `FallbackPlaybackEngine` (la façade que le lecteur voit : ExoPlayer puis mpv), `PlaybackService` (la session prêtée au système), `LivePreview` (le second ExoPlayer de l'aperçu du Direct), `VariantChooser`, `PlaybackReporter` (+ `ProgressQueue`, `FailedVariantsStore`), `PlaybackContext`, `PlayerScreen` (plein écran tactile, image dans l'image), `PlayerControls`, `PlayerPanels` (direct : Programme · Récentes · Infos ; sinon Épisodes · Similaires · Distribution · Infos), `SideLists` (les listes à côté de la vidéo : les chaînes à gauche, les variantes à droite, un conteneur commun), `LiveOverlays` (panneaux du direct), `PlayerOverlays` (chargement, « Passer … », « À suivre », échec, toast), `PlayerDebug` (états mis en scène, fichier public). |
+| `player/` | Le lecteur, service transverse unique, calqué sur `apple/kanstrimi/Player/` : `PlayerService` (phases, variantes, pannes, marqueurs, suite, progression, direct et zapping ; il parle au moteur par `PlaybackEngine`, que les tests remplacent), `ExoPlaybackEngine` (un ExoPlayer, session média, pistes, cues), `MpvPlaybackEngine` + `MpvSurface` (libmpv, pour ce qu'ExoPlayer ne décode pas), `FallbackPlaybackEngine` (la façade que le lecteur voit : ExoPlayer puis mpv), `PlaybackService` (la session prêtée au système), `LivePreview` (le second ExoPlayer de l'aperçu du Direct), `ProviderConnection` (la session d'un lecteur auprès du serveur, `/player/connections`), `VariantChooser`, `PlaybackReporter` (+ `ProgressQueue`, `FailedVariantsStore`), `PlaybackContext`, `PlayerScreen` (plein écran tactile, image dans l'image), `PlayerControls`, `PlayerPanels` (direct : Programme · Récentes · Infos ; sinon Épisodes · Similaires · Distribution · Infos), `SideLists` (les listes à côté de la vidéo : les chaînes à gauche, les variantes à droite, un conteneur commun), `LiveOverlays` (panneaux du direct), `PlayerOverlays` (chargement, « Passer … », « À suivre », échec, toast), `PlayerDebug` (états mis en scène, fichier public). |
 | `../scripts/` | `avd.sh` (crée l'émulateur « Tablet », 2 560 × 1 600 à 280 dpi), `shot.sh` / `shot-all.sh` (captures du client de démo dans `ui-review/`, hors git). |
-| `app/src/test/` | `ContractTest` : décode chaque réponse enregistrée par le serveur ; `HttpCatalogClientTest` (dont les routes des variantes, de la mesure et des réglages, arrêtées par un intercepteur) ; `app/LiveGuideTest` (programme en cours, guide de la variante, chaînes récentes et leur amorce par le serveur), `app/DeepLinkTest` (identifiants admis, absence longue) ; `player/` : `VariantChooserTest`, `ProgressQueueTest`, `PlayerServiceTest` (faux moteur `FakePlaybackEngine` : bascule de variante, essais, dialogue, coupure, générique, suite, marqueurs, progression, variante mémorisée d'un film, d'une série et d'une chaîne, direct : guide, zapping, temps regardé). |
+| `app/src/test/` | `ContractTest` : décode chaque réponse enregistrée par le serveur ; `HttpCatalogClientTest` (dont les routes des variantes, de la mesure et des réglages, arrêtées par un intercepteur) ; `app/LiveGuideTest` (programme en cours, guide de la variante, chaînes récentes et leur amorce par le serveur), `app/DeepLinkTest` (identifiants admis, absence longue) ; `player/` : `VariantChooserTest`, `ProgressQueueTest`, `PlayerServiceTest` (faux moteur `FakePlaybackEngine` : demande au serveur avant l'ouverture, repli, `busy`, relances, bascule de variante, essais, dialogue, coupure, générique, suite, marqueurs, progression, variante mémorisée d'un film, d'une série et d'une chaîne, direct : guide, zapping, temps regardé). |
 
 ## Choix
 
@@ -38,10 +38,11 @@ Tab S9 ; la vidéo par MediaCodec, HDR10+ natif, pas de Dolby Vision sur cet app
   droite), un second tap, l'aperçu ou « Regarder » la lit ; choisir une catégorie choisit sa première chaîne. Au
   retour du lecteur la chaîne lue reste choisie (un zap la déplace) et son aperçu repart ; l'écran recharge
   `GET /channels` quand `progressRevision` bouge (le temps regardé change « Les plus regardées »).
-- **Une seule connexion au fournisseur** : l'aperçu (`LivePreview`, son propre ExoPlayer, muet jusqu'à la première
+- **Aperçu** : l'aperçu (`LivePreview`, son propre ExoPlayer, muet jusqu'à la première
   image puis sonore, 400 ms de temporisation) ne tourne que quand l'onglet Direct est celui à l'écran, rien de poussé
   au-dessus, le lecteur baissé et l'app devant ; il est coupé de façon synchrone avant toute lecture (`watch`,
-  `env.watchChannel`). Un échec du flux laisse « Aperçu indisponible », sans nouvel essai.
+  `env.watchChannel`) et demande le serveur comme le lecteur (voir « Une seule connexion au fournisseur »). Un échec
+  du flux laisse « Aperçu indisponible », sans nouvel essai.
 - **Programme en cours** : une seule règle, `LiveGuide.nowPlaying` (le détail reçu tant que son programme dure,
   sinon la copie de la liste), portée par `env.channelItem` jusqu'à `ChannelCard` ; `LoadedChannelCard` demande le
   détail quand rien n'est connu. Le guide montré est celui de la variante lue ou de départ (`env.guide`,
@@ -69,6 +70,12 @@ Tab S9 ; la vidéo par MediaCodec, HDR10+ natif, pas de Dolby Vision sur cet app
 
 ## Lecteur : choix et pièges
 
+- **Une seule connexion au fournisseur** : un compte n'accepte qu'un flux, le serveur tient le registre. Chaque
+  lecteur (le lecteur, l'aperçu) a sa session (`ProviderConnection`, un UUID du lancement) ; avant chaque ouverture,
+  `PUT /connections/{session}` avec la variante voulue puis ses replis (`VariantChooser.fallbacks` : même langue,
+  équivalentes d'abord), et s'ouvre celle rendue (`notice` en toast). `busy` : le message seul et « OK », rien ne
+  s'ouvre. Serveur injoignable ou muet 5 s : la voulue se lit. Relancé toutes les 30 s, `DELETE` à l'arrêt et au
+  dialogue d'échec ; un verrou commun ordonne les requêtes des deux sessions ; une réponse tardive n'ouvre rien.
 - **Un seul ExoPlayer** : construit au premier `load`, libéré à `stop()` ; un changement de variante ou de titre
   réutilise l'instance (`stop` ferme la connexion avant que `prepare` n'en ouvre une autre, les deux passent par le
   thread de lecture dans l'ordre). Le fournisseur ne voit jamais deux connexions de l'app.
@@ -164,12 +171,12 @@ Tab S9 ; la vidéo par MediaCodec, HDR10+ natif, pas de Dolby Vision sur cet app
   pas sur un avertissement.
 - **Écrans** : `scripts/shot-all.sh` compile, installe et capture ; `scripts/shot.sh <écran>` un seul (dont
   `Recherche-resultats`, `Fiche-film`, `Fiche-film-variantes`, `Fiche-serie`, `Direct`, `Lecteur-pause`, `Lecteur-chargement`,
-  `Lecteur-echec`, `Lecteur-variantes`, `Lecteur-episode-suivant`, `Lecteur-passer-intro`, `Lecteur-direct`). L'émulateur
+  `Lecteur-echec`, `Lecteur-occupe`, `Lecteur-variantes`, `Lecteur-episode-suivant`, `Lecteur-passer-intro`, `Lecteur-direct`). L'émulateur
   se crée une fois par `scripts/avd.sh` et démarre sans fenêtre. Les hooks `debug.mock`, `debug.autopair`, `debug.unpair`,
   `debug.tab`, `debug.open` (un id de titre ou de saga, sa fiche poussée au-dessus de l'onglet ; + `debug.variants`, sa
   feuille des variantes ouverte), `debug.search` (la requête de
   départ de la recherche), `debug.play <id>` (un titre, ou `live` / `live:<id>` pour une chaîne de la démo ;
-  + `debug.playerState vodPaused | opening | failure | nextEpisode | nextTitle | panel | variants | skipIntro | livePlaying`,
+  + `debug.playerState vodPaused | opening | failure | busy | nextEpisode | nextTitle | panel | variants | skipIntro | livePlaying`,
   le lecteur mis en scène sans flux), `debug.playUrl <url>` (un fichier public, jamais le fournisseur) et `debug.codecs`
   (les décodeurs vidéo de l'appareil sous le tag `kanstrimi.codecs`) sont des extras
   de l'intent de lancement (`adb shell am start … --ez debug.mock true --es debug.tab home`). La première mise en plein

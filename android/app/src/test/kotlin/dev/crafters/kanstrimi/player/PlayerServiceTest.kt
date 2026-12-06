@@ -1,6 +1,9 @@
 package dev.crafters.kanstrimi.player
 
+import dev.crafters.kanstrimi.client.CatalogException
 import dev.crafters.kanstrimi.contract.Channel
+import dev.crafters.kanstrimi.contract.Connection
+import dev.crafters.kanstrimi.contract.Provider
 import dev.crafters.kanstrimi.contract.Credits
 import dev.crafters.kanstrimi.contract.Programme
 import dev.crafters.kanstrimi.contract.Quality
@@ -11,6 +14,7 @@ import dev.crafters.kanstrimi.contract.RememberedVariant
 import dev.crafters.kanstrimi.contract.FileFacts
 import dev.crafters.kanstrimi.contract.PlaybackMarkers
 import dev.crafters.kanstrimi.contract.Skip
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -39,6 +43,7 @@ class PlayerServiceTest {
         client = { client }, preferences = preferences, engine = engine, scope = backgroundScope, progressQueue = ProgressQueue(),
         capabilities = VariantChooser.Capabilities(Quality.UHD, true, true), notify = { notices += it },
         onProgressReported = { revisions += 1 }, now = { now },
+        connection = ProviderConnection({ client }, backgroundScope, session = SESSION),
     )
 
     private fun url(name: String) = "http://provider.test/movie/u/p/$name.mkv"
@@ -825,5 +830,203 @@ class PlayerServiceTest {
         assertEquals(PlayerService.Phase.FAILED, player.phase)
         assertTrue(player.isLive)
         player.stop()
+    }
+    // MARK: - One stream per provider account
+
+    @Test
+    fun `le serveur est demandé avant d'ouvrir le flux, avec les replis de la même langue, les équivalents d'abord, et redemandé toutes les 30 s`() = runTest {
+        val b = Provider("xtream-2", "Fournisseur B", "xtream", 2)
+        val c = Provider("xtream-3", "Fournisseur C", "xtream", 3)
+        val variants = listOf(
+            Fixtures.variant("vf-fhd-a", "VF", Quality.FHD), Fixtures.variant("vf-hd-a", "VF", Quality.HD),
+            Fixtures.variant("vf-fhd-b", "VF", Quality.FHD, provider = b), Fixtures.variant("vo-fhd-b", "VO", Quality.FHD, provider = b),
+            Fixtures.variant("vf-fhd-c", "VF", Quality.FHD, provider = c), Fixtures.variant("serie", "VF", Quality.FHD, url = null),
+        )
+        val player = service()
+        player.failedVariants.markFailed("vf-fhd-c")
+        val gate = CompletableDeferred<Unit>().also { client.claimGate = it }
+        player.play(Fixtures.film(variants = emptyList()).copy(variants = variants))
+        runCurrent()
+        // The other language, the variant that failed here lately and a series' own are never offered.
+        assertEquals(listOf(FakeCatalogClient.Claim(SESSION, "tmdb:movie:603", listOf("vf-fhd-a", "vf-fhd-b", "vf-hd-a"))), client.claims)
+        assertTrue(engine.loads.isEmpty(), "rien ne s'ouvre avant la réponse")
+        assertEquals(PlayerService.Phase.OPENING, player.phase)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(url("vf-fhd-a")), engine.loads)
+        assertNull(player.toast)
+        engine.emit(EnginePhase.PLAYING)
+        // Every 30 s the same variant alone; the answer changes nothing, even another variant with its notice.
+        client.claimAnswer = { Connection("vf-fhd-b", "Fournisseur A est pris.") }
+        advanceTimeBy(ProviderConnection.RENEW_INTERVAL_MS + 1)
+        runCurrent()
+        assertEquals(listOf("vf-fhd-a"), client.claims.last().variants)
+        assertEquals(2, client.claims.size)
+        assertEquals(listOf(url("vf-fhd-a")), engine.loads)
+        assertEquals("vf-fhd-a", player.variant?.id)
+        assertNull(player.toast)
+        // Paused, still held.
+        player.pause()
+        advanceTimeBy(ProviderConnection.RENEW_INTERVAL_MS)
+        runCurrent()
+        assertEquals(3, client.claims.size)
+        // The stop lets go, and nothing is asked any more.
+        player.stop()
+        runCurrent()
+        assertEquals(listOf(SESSION), client.releases)
+        advanceTimeBy(ProviderConnection.RENEW_INTERVAL_MS * 3)
+        runCurrent()
+        assertEquals(3, client.claims.size)
+    }
+
+    @Test
+    fun `fournisseur voulu pris - le repli accordé s'ouvre et le toast dit pourquoi`() = runTest {
+        val notice = "Fournisseur A est pris : Lina regarde « Matrix » sur « iPhone ». Lecture chez Fournisseur B."
+        client.claimAnswer = { Connection("b", notice) }
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a", "b")))
+        assertEquals(listOf("a", "b"), client.claims.single().variants)
+        assertEquals(listOf(url("b")), engine.loads)
+        assertEquals("b", player.variant?.id)
+        assertEquals(PlayerService.Toast(notice, null), player.toast)
+        // The fallback is not the profile's choice; the account held is the one of the variant open.
+        assertTrue(client.rememberedVariants.isEmpty())
+        engine.emit(EnginePhase.PLAYING)
+        advanceTimeBy(ProviderConnection.RENEW_INTERVAL_MS + 1)
+        runCurrent()
+        assertEquals(listOf("b"), client.claims.last().variants)
+        player.stop()
+    }
+
+    @Test
+    fun `variante rendue inconnue - la variante voulue s'ouvre`() = runTest {
+        client.claimAnswer = { Connection("ailleurs", null) }
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a", "b")))
+        assertEquals(listOf(url("a")), engine.loads)
+        assertEquals("a", player.variant?.id)
+        player.stop()
+    }
+
+    @Test
+    fun `tous les fournisseurs pris - rien ne s'ouvre, le message seul, et la connexion est rendue`() = runTest {
+        val message = "Fournisseur A est déjà pris : Lina regarde « Dune » sur « iPhone ». Un seul flux à la fois chez ce fournisseur."
+        client.claimFails = CatalogException.Busy(message)
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a")))
+        runCurrent()
+        assertTrue(engine.loads.isEmpty())
+        assertEquals(message, player.busy)
+        assertEquals(PlayerService.Phase.FAILED, player.phase)
+        assertNull(player.failure, "pas de dialogue d'échec : ni Réessayer ni autre variante")
+        assertTrue(player.isPresented)
+        assertEquals(listOf(SESSION), client.releases)
+        // Nothing tried again on its own.
+        advanceTimeBy(PlayerService.START_TIMEOUT_MS + ProviderConnection.RENEW_INTERVAL_MS)
+        runCurrent()
+        assertEquals(1, client.claims.size)
+        assertTrue(engine.loads.isEmpty())
+        // OK closes the player.
+        player.stop()
+        assertNull(player.busy)
+        assertFalse(player.isPresented)
+    }
+
+    @Test
+    fun `fournisseur pris en changeant de variante - le flux en cours s'arrête aussi`() = runTest {
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a", "b")))
+        engine.emit(EnginePhase.PLAYING)
+        val stopsBefore = engine.stops
+        client.claimFails = CatalogException.Busy("Fournisseur B est déjà pris.")
+        player.switchVariant(player.context!!.variants[1])
+        runCurrent()
+        assertEquals(listOf(url("a")), engine.loads)
+        assertEquals(stopsBefore + 1, engine.stops)
+        assertEquals("Fournisseur B est déjà pris.", player.busy)
+        assertEquals(listOf(SESSION), client.releases)
+        player.stop()
+    }
+
+    @Test
+    fun `serveur injoignable, en erreur ou muet - la variante voulue se lit quand même`() = runTest {
+        client.claimFails = CatalogException.Offline("délai dépassé")
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a", "b")))
+        assertEquals(listOf(url("a")), engine.loads)
+        assertNull(player.busy)
+        assertNull(player.toast)
+        player.stop()
+        // A server that does not answer: past the wait, the wanted variant plays.
+        client.claimFails = null
+        client.claimGate = CompletableDeferred()
+        val again = service()
+        again.play(Fixtures.film(id = "tmdb:movie:604", variants = listOf("c", "d")))
+        runCurrent()
+        assertEquals(listOf(url("a")), engine.loads)
+        advanceTimeBy(ProviderConnection.CLAIM_TIMEOUT_MS + 1)
+        runCurrent()
+        assertEquals(listOf(url("a"), url("c")), engine.loads)
+        again.stop()
+    }
+
+    @Test
+    fun `une réponse arrivée après l'arrêt ou un autre titre n'ouvre rien`() = runTest {
+        val gate = CompletableDeferred<Unit>().also { client.claimGate = it }
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a")))
+        runCurrent()
+        player.stop()
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(engine.loads.isEmpty())
+        assertEquals(listOf(SESSION), client.releases)
+        // Another title asked while the first waits: only the second opens.
+        val second = CompletableDeferred<Unit>().also { client.claimGate = it }
+        player.play(Fixtures.film(variants = listOf("a")))
+        runCurrent()
+        player.play(Fixtures.film(id = "tmdb:movie:604", variants = listOf("c")))
+        second.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(url("c")), engine.loads)
+        assertEquals("tmdb:movie:604", client.claims.last().id)
+        player.stop()
+    }
+
+    @Test
+    fun `le dialogue d'échec rend la connexion, Réessayer la redemande`() = runTest {
+        val player = service()
+        player.play(Fixtures.film(variants = listOf("a")))
+        repeat(3) {
+            engine.emit(EnginePhase.LOADING)
+            engine.emitError()
+            runCurrent()
+        }
+        assertEquals(PlayerService.Phase.FAILED, player.phase)
+        assertEquals(3, client.claims.size, "chaque nouvel essai demande de nouveau")
+        assertEquals(listOf(SESSION), client.releases)
+        player.retryFromServer()
+        runCurrent()
+        assertEquals(4, client.claims.size)
+        assertEquals(4, engine.loads.size)
+        player.stop()
+    }
+
+    @Test
+    fun `une chaîne et chaque zap demandent le serveur, avec l'autre qualité de la langue en repli`() = runTest {
+        client.channelAnswer = { id -> Fixtures.channel(id, now = now) }
+        val player = service()
+        player.playChannel(tf1, listOf(tf1, france2))
+        assertEquals(FakeCatalogClient.Claim(SESSION, "live:fr-tf1", listOf("live:fr-tf1-FHD", "live:fr-tf1-HD")), client.claims.single())
+        engine.emit(EnginePhase.PLAYING)
+        player.zap(1)
+        runCurrent()
+        assertEquals("live:fr-france2", client.claims.last().id)
+        assertEquals(2, engine.loads.size)
+        player.stop()
+    }
+
+    private companion object {
+        const val SESSION = "player-test-session"
     }
 }

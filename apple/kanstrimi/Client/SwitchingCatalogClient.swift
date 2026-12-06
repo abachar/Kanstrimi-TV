@@ -55,5 +55,7 @@ final class SwitchingCatalogClient: CatalogClient {
     func search(_ query: String) async throws -> SearchResults { try await authenticated { try await $0.search(query) } }
     func rememberVariant(id: ContentID, _ variantID: String) async throws { try await authenticated { try await $0.rememberVariant(id: id, variantID) } }
     func forgetVariant(id: ContentID) async throws { try await authenticated { try await $0.forgetVariant(id: id) } }
+    func connect(session: String, id: ContentID, variants: [String]) async throws -> Connection { try await authenticated { try await $0.connect(session: session, id: id, variants: variants) } }
+    func disconnect(session: String) async throws { try await authenticated { try await $0.disconnect(session: session) } }
     func setFavorite(id: ContentID, _ favorite: Bool) async throws { try await authenticated { try await $0.setFavorite(id: id, favorite) } }
 }

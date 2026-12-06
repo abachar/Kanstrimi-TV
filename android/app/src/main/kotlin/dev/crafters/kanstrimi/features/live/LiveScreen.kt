@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -163,8 +164,8 @@ fun LiveScreen() {
         val c = selectedChannel ?: return@LaunchedEffect
         // The variant the channel would start in: « TF1 » switched to FHD previews in FHD.
         val variants = detail?.variants ?: c.variants
-        val url = env.player.startChoice(c.id, variants, c.remembered)?.streamUrl ?: return@LaunchedEffect
-        preview.show(c.id, url)
+        val wanted = env.player.startChoice(c.id, variants, c.remembered)?.takeIf { it.streamUrl != null } ?: return@LaunchedEffect
+        preview.show(c.id, wanted, env.player.chooser.fallbacks(wanted, variants))
     }
 
     fun watch(c: Channel) {
@@ -310,7 +311,8 @@ private fun PreviewBox(modifier: Modifier) {
                     preview.failed -> preview.failedReason ?: "Aperçu indisponible"
                     else -> "Ouverture du flux… ≈ 2 s"
                 }
-                Text(caption, style = MaterialTheme.typography.bodyLarge, color = Theme.secondary)
+                // The busy provider's message is a sentence or two: centred, clear of the rounded edges.
+                Text(caption, style = MaterialTheme.typography.bodyLarge, color = Theme.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
             }
         }
     }

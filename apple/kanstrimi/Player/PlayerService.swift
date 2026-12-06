@@ -30,6 +30,8 @@ final class PlayerService {
 
     struct Failure: Equatable {
         let attempts: Int
+        /// Nothing opened: every provider of the title plays on another device; the server's words, who plays.
+        var busy: String? = nil
     }
 
     // MARK: - Public state
@@ -105,6 +107,10 @@ final class PlayerService {
     /// Apple TV: the channel playing when the player was minimized, which the vignette takes once another one starts.
     private var minimizedChannel: (channel: Channel?, channels: [Channel])?
     private let nowPlaying = NowPlaying()
+    /// One stream at a time per provider account, across the home's devices: the big video asks the server first.
+    private let gate: any ConnectionGate
+    /// The Direct preview's own hold, the same way (`LivePreview`).
+    let previewGate: any ConnectionGate
     private let capabilities: VariantChooser.Capabilities
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
@@ -124,6 +130,8 @@ final class PlayerService {
     private var seekGeneration = 0
     /// A restart under way (the next turn, or fresh links asked for by « Réessayer »); failures meanwhile are the same one.
     private var restartTask: Task<Void, Never>?
+    /// Between a start and the server's answer: the engine still plays what was open before, its events are not this one's.
+    private var awaitingConnection = false
     /// Live: restarts asked by the source itself on the chosen channel, and when the last one ran.
     private var liveResets = 0
     private var lastLiveReset: Date?
@@ -169,9 +177,13 @@ final class PlayerService {
 
     init(client: CatalogClient, preferences: Preferences, failedVariants: FailedVariantsStore, progressQueue: ProgressQueue,
          capabilities: VariantChooser.Capabilities = .current, playback: (any PlaybackEngine)? = nil,
-         vignette: Vignette? = nil) {
+         vignette: Vignette? = nil, connections: (() -> any ConnectionGate)? = nil) {
         let core = PlayerCore(ownsAudioSession: true)
+        let makeGate = connections ?? { ProviderLease(client: client) }
+        self.gate = makeGate()
+        self.previewGate = makeGate()
         self.vignette = vignette ?? Vignette()
+        if self.vignette.gate == nil { self.vignette.gate = makeGate() }
         self.core = core
         self.playback = playback ?? core
         self.client = client
@@ -293,6 +305,7 @@ final class PlayerService {
         sendProgress(final: true)
         cancelTimers()
         restartTask?.cancel(); restartTask = nil
+        awaitingConnection = false
         playback.stop()
         context = nil; variant = nil; channel = nil; channels = []
         phase = .idle; time = 0; duration = 0; isMinimized = false
@@ -305,6 +318,7 @@ final class PlayerService {
         channelDetail = nil
         minimizedChannel = nil
         vignette.stop()
+        gate.release()
         playback.setVolume(1)
         nowPlaying.clear()
     }
@@ -560,7 +574,7 @@ final class PlayerService {
     // MARK: - Start pipeline
 
     private func start(_ ctx: PlaybackContext, variant v: Variant, at position: TimeInterval?) {
-        guard let url = v.streamURL else { return }
+        guard v.streamURL != nil else { return }
         if context?.content.id != ctx.content.id {
             sendProgress(final: true)
             startAttempts = 0
@@ -597,12 +611,35 @@ final class PlayerService {
 
         let resume = !isLive && (position ?? 0) > 1 ? position : nil
         activateAudioSession()
-        playback.load(url, live: isLive, startPosition: resume)
-        armStartDeadline()
-        armWatchdog()
-        startProgressTicker()
+        // Nothing opens before the server said which provider is free: a second stream on an account in use elsewhere
+        // gets the whole home blocked by the provider.
+        awaitingConnection = true
+        gate.acquire(ctx.content.id, wanted: v, fallbacks: chooser.fallbacks(for: v, in: ctx.variants)) { [weak self] in
+            self?.open($0, wanted: v, at: resume)
+        }
         nowPlaying.attach(to: self)
         nowPlaying.update()
+    }
+
+    /// What the server answered for the variant `wanted`: the one to open, or every provider busy on another device.
+    private func open(_ outcome: ConnectionOutcome, wanted: Variant, at resume: TimeInterval?) {
+        guard awaitingConnection, variant?.id == wanted.id else { return }
+        awaitingConnection = false
+        switch outcome {
+        case .busy(let message):
+            presentFailure(busy: message)
+        case .granted(let granted, let notice):
+            if granted.id != wanted.id {
+                variant = granted
+                if isLive { showGuide() }
+            }
+            if let notice { showToast("Autre fournisseur", detail: notice) }
+            guard let url = granted.streamURL else { return }
+            playback.load(url, live: isLive, startPosition: resume)
+            armStartDeadline()
+            armWatchdog()
+            startProgressTicker()
+        }
     }
 
     /// Another title or channel starts while the player is minimized: it comes back in full, and a channel that
@@ -731,18 +768,19 @@ final class PlayerService {
         return PlaybackContext(content: ctx.content, playback: playback)
     }
 
-    /// Stops and shows the failure dialog.
-    private func presentFailure() {
+    /// Stops and shows the failure dialog; `busy`: the server's reason, every provider playing on another device.
+    private func presentFailure(busy: String? = nil) {
         guard variant != nil else { return }
         sendWatchTime(final: true)
         cancelTimers(keepCountdown: true)
         playback.stop()
+        gate.release()
         // The big video lets go of its provider: what the vignette waited for may open.
         vignette.resume()
         // Minimized: the player comes back to say it.
         if Platform.isTV { isMinimized = false }
         phase = .failed
-        failure = Failure(attempts: startAttempts)
+        failure = Failure(attempts: startAttempts, busy: busy)
         nowPlaying.update()
     }
 
@@ -972,7 +1010,7 @@ final class PlayerService {
         playback.durationChanges
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
-                guard $0 > 0, let self else { return }
+                guard $0 > 0, let self, !awaitingConnection else { return }
                 duration = $0
                 nowPlaying.update()
                 fetchMarkers()
@@ -994,8 +1032,8 @@ final class PlayerService {
 
     private func handle(enginePhase: PlaybackPhase) {
         log.info("phase \(String(describing: enginePhase)) time \(self.time, format: .fixed(precision: 0)) duration \(self.duration, format: .fixed(precision: 0))")
-        // After `stop()` or a failure the engine's last events are the old session's.
-        guard phase != .idle, phase != .failed else { return }
+        // After `stop()` or a failure, or before the new stream opens, the engine's last events are the old session's.
+        guard phase != .idle, phase != .failed, !awaitingConnection else { return }
         switch enginePhase {
         case .idle:
             return

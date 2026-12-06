@@ -165,6 +165,13 @@ nonisolated struct MeasureResult: Codable, Hashable, Sendable {
     let changed: Bool
 }
 
+/// `PUT /connections/{session}`: the variant the player may open, one of those it sent (the one it wanted, else one it
+/// listed after it on a provider nobody plays from), and `notice`, written by the server, when it is not the one wanted.
+nonisolated struct Connection: Codable, Hashable, Sendable {
+    let variant: String
+    let notice: String?
+}
+
 nonisolated struct PlaybackContext: Hashable, Sendable {
     let content: PlaybackContent
     let variants: [Variant]

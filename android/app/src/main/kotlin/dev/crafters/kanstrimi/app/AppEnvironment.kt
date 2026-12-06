@@ -18,6 +18,7 @@ import dev.crafters.kanstrimi.player.MpvPlaybackEngine
 import dev.crafters.kanstrimi.player.LivePreview
 import dev.crafters.kanstrimi.player.PlayerService
 import dev.crafters.kanstrimi.player.PreferencesQueueStore
+import dev.crafters.kanstrimi.player.ProviderConnection
 import dev.crafters.kanstrimi.player.ProgressQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 /** The services every screen shares: preferences, the device, the client (the server or the demo), the server's info. */
 class AppEnvironment(context: Context) {
@@ -61,18 +63,25 @@ class AppEnvironment(context: Context) {
         }
     }
 
+    /**
+     * One stream per provider account in the home: the player and the Direct's preview each hold theirs through the
+     * server (`/player/connections`), a session each, their requests in order.
+     */
+    private val connectionLock = Mutex()
+
     /** The engines (ExoPlayer, mpv behind it for what ExoPlayer cannot decode) and the player service, the one entry point of every « Lecture ». */
     val playerEngine = FallbackPlaybackEngine(ExoPlaybackEngine(context), MpvPlaybackEngine(context))
     val player = PlayerService(
         client = { client }, preferences = preferences, engine = playerEngine, scope = scope,
         progressQueue = ProgressQueue(PreferencesQueueStore(context)),
         notify = { notify(it) }, onProgressReported = { _progressRevision.value += 1 },
+        connection = ProviderConnection({ client }, scope, connectionLock),
     )
 
     /** The Direct: the channel details asked at selection, the channels watched lately, the side preview of the Direct screen. */
     val channelCache = ChannelCache(client = { client }, scope = scope)
     val recentChannels = RecentChannels()
-    val livePreview = LivePreview(context)
+    val livePreview = LivePreview(context, ProviderConnection({ client }, scope, connectionLock), scope)
 
     /** The tab selected and what each tab pushed above itself. */
     val navigator = Navigator()

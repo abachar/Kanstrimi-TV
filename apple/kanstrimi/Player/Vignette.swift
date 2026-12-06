@@ -41,8 +41,12 @@ final class Vignette {
     private(set) var state: State = .opening
     /// Its sound plays instead of the big video's.
     private(set) var isHeard = false
+    /// Its provider plays on another device (the server's words): nothing opened.
+    private(set) var busy: String?
     /// Called when it stops while heard: the big video takes the sound back.
     @ObservationIgnored var onSilenced: () -> Void = { }
+    /// Asks the server before opening, as the big video does (set by `PlayerService`); nil, it opens at once.
+    @ObservationIgnored var gate: (any ConnectionGate)?
     @ObservationIgnored private var engine: (any InsetEngine)?
     @ObservationIgnored private let makeEngine: () -> any InsetEngine
     @ObservationIgnored private var cancellable: AnyCancellable?
@@ -65,9 +69,17 @@ final class Vignette {
 
     /// The big video plays, or gave up: what waited may open.
     func resume() {
-        guard state == .waiting, let url = stream?.variant.streamURL else { return }
+        guard state == .waiting, let stream, let url = stream.variant.streamURL else { return }
         state = .opening
-        load(url)
+        guard let gate else { return load(url) }
+        // Its own provider only: the vignette reopens what played, never on the big video's account.
+        gate.acquire(stream.context.content.id, wanted: stream.variant, fallbacks: []) { [weak self] in
+            guard let self, self.state == .opening else { return }
+            switch $0 {
+            case .granted: load(url)
+            case .busy(let message): busy = message; state = .failed
+            }
+        }
     }
 
     /// The big video is about to open a stream of `provider`: the vignette closes if it holds that provider.
@@ -84,6 +96,8 @@ final class Vignette {
     /// Synchronous: nothing of the vignette is still connecting or playing when it returns.
     func stop() {
         engine?.stop()
+        gate?.release()
+        busy = nil
         let wasHeard = isHeard
         stream = nil
         state = .opening
@@ -126,7 +140,8 @@ struct VignetteView: View {
         if Platform.isTV, let stream = vignette.stream {
             VignetteFrame(view: vignette.state == .waiting ? nil : vignette.videoView, state: vignette.state,
                           title: stream.channel?.name ?? stream.context.content.title, variant: stream.variant,
-                          hint: vignette.isHeard ? Text("\(Image(systemName: "speaker.wave.2.fill"))  Son de la vignette") : nil)
+                          hint: vignette.busy.map { Text($0) }
+                              ?? (vignette.isHeard ? Text("\(Image(systemName: "speaker.wave.2.fill"))  Son de la vignette") : nil))
                 .padding(.bottom, barShown ? VignetteFrame.aboveBar : 0)
                 .playerChromeInsets()
                 .allowsHitTesting(false)
@@ -187,7 +202,7 @@ struct VignetteFrame: View {
             Group {
                 if let hint { hint } else if let provider = variant?.provider.name { Text(provider) }
             }
-            .font(.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+            .font(.caption2).foregroundStyle(Theme.secondary).lineLimit(3)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))

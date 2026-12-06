@@ -5,6 +5,7 @@ import dev.crafters.kanstrimi.contract.Card
 import dev.crafters.kanstrimi.contract.CatalogRow
 import dev.crafters.kanstrimi.contract.Channel
 import dev.crafters.kanstrimi.contract.ChannelGroup
+import dev.crafters.kanstrimi.contract.Connection
 import dev.crafters.kanstrimi.contract.ContentItem
 import dev.crafters.kanstrimi.contract.ContentKind
 import dev.crafters.kanstrimi.contract.FileFacts
@@ -124,8 +125,12 @@ class HttpCatalogClient(
     override suspend fun setFavorite(id: String, favorite: Boolean) = sendNoContent(if (favorite) "PUT" else "DELETE", "favorites/$id")
     override suspend fun rememberVariant(id: String, variantId: String) = sendNoContent("PUT", "playback/$id/variant", body = VariantBody(variantId))
     override suspend fun forgetVariant(id: String) = sendNoContent("DELETE", "playback/$id/variant")
+    override suspend fun claimConnection(session: String, id: String, variants: List<String>): Connection =
+        send("PUT", "connections/$session", body = ConnectionBody(id, variants))
+    override suspend fun releaseConnection(session: String) = sendNoContent("DELETE", "connections/$session")
 
     @Serializable private data class VariantBody(val variant: String)
+    @Serializable private data class ConnectionBody(val id: String, val variants: List<String>)
     @Serializable private data class MeasureBody(val variant: String, val width: Int, val height: Int)
     @Serializable private data class ProgressBody(val position: Double, val duration: Double)
     @Serializable private data class WatchTimeBody(val seconds: Int)
@@ -164,6 +169,7 @@ class HttpCatalogClient(
             is WatchTimeBody -> encode(body)
             is WatchedBody -> encode(body)
             is VariantBody -> encode(body)
+            is ConnectionBody -> encode(body)
             is MeasureBody -> encode(body)
             is ProfileSettingsPatch -> encode(body)
             else -> error("corps non sérialisable : ${body::class}")
@@ -225,7 +231,9 @@ class HttpCatalogClient(
         fun error(status: Int, body: String): CatalogException = when (status) {
             401 -> CatalogException.Unauthorized()
             404 -> if (parseError(body)?.error?.code == "unknown_profile") CatalogException.UnknownProfile() else CatalogException.NotFound()
-            else -> CatalogException.Server(parseError(body)?.error?.message ?: "Erreur serveur ($status)")
+            else -> parseError(body)?.error.let { e ->
+                if (e?.code == "busy") CatalogException.Busy(e.message) else CatalogException.Server(e?.message ?: "Erreur serveur ($status)")
+            }
         }
 
         fun parseError(body: String): ApiError? = runCatching { Wire.json.decodeFromString(ApiError.serializer(), body) }.getOrNull()

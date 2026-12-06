@@ -79,6 +79,16 @@ struct VariantChooser {
         return same.first { !isFailed($0.id) } ?? itself ?? same.first
     }
 
+    /// What the server may open instead of `variant` when its provider plays on another device: the same language only
+    /// (another one is a choice, made in the list), the equivalents first, then what fits this device, in the server's
+    /// order; none that failed a moment ago.
+    func fallbacks(for variant: Variant, in variants: [Variant]) -> [Variant] {
+        let others = variants.playable.filter { $0.id != variant.id && $0.language == variant.language && !isFailed($0.id) }
+        let same = others.filter { $0.key == variant.key }
+        let rest = others.filter { $0.key != variant.key }
+        return same + rest.filter(fits) + rest.filter { !fits($0) }
+    }
+
     /// Every other variant, in the server's order: what the failure dialog offers.
     func alternatives(to current: Variant, in variants: [Variant]) -> [Variant] {
         variants.playable.filter { $0.id != current.id }

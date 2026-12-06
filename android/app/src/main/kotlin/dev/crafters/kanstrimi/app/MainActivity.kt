@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
      *   debug.variants    — with debug.open, the sheet's « Variantes » picker is open
      *   debug.play        — a content id the player opens (a movie, a series, an episode of the demo), or `live`
      *                       / `live:<id>` for a channel of the demo in its list
-     *   debug.playerState — vodPaused | opening | failure | nextEpisode | nextTitle | panel | variants | skipIntro | livePlaying:
+     *   debug.playerState — vodPaused | opening | failure | busy | nextEpisode | nextTitle | panel | variants | skipIntro | livePlaying:
      *                       with debug.play, stages the player in that state instead of streaming (no stream in the demo)
      *   debug.playUrl     — a public test file (an MP4 or MKV of Big Buck Bunny…) played by the engine on the
      *                       emulator; never a provider URL

@@ -27,11 +27,11 @@ const TOKEN = "dvc_contract";
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 const daysAgo = (d: number) => at(-d * 24 * 60);
 
-const call = (p: string | { path: string; body: unknown }) =>
+const call = (p: string | { path: string; body: unknown; method?: string }) =>
   typeof p === "string"
     ? api.request(p, { headers: { host: "kanstrimi.test", authorization: `Bearer ${TOKEN}` } })
     : api.request(p.path, {
-        method: "POST",
+        method: p.method ?? "POST",
         headers: { host: "kanstrimi.test", authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
         body: JSON.stringify(p.body),
       });
@@ -47,8 +47,8 @@ const FILE_FACTS = {
   ],
 };
 
-/** Every answer of the contract, by file name: a path asked by GET, or a path and the body it is sent by POST. */
-const ROUTES: Record<string, string | { path: string; body: unknown }> = {
+/** Every answer of the contract, by file name: a path asked by GET, or a path and the body it is sent by POST (or `method`). */
+const ROUTES: Record<string, string | { path: string; body: unknown; method?: string }> = {
   info: "/info",
   home: "/home",
   movies: "/movies",
@@ -75,6 +75,7 @@ const ROUTES: Record<string, string | { path: string; body: unknown }> = {
   person: "/people/person:6384",
   "top-shelf": "/top-shelf",
   profiles: "/profiles",
+  connection: { path: "/connections/salon-main-1", method: "PUT", body: { id: "tmdb:movie:603", variants: ["src-i1"] } },
   error: "/movies/tmdb:movie:999999",
   // Last: it changes the quality of a variant the answers above serve as announced.
   measure: { path: "/playback/tmdb:movie:603/measure", body: { variant: "src-i1", width: 1920, height: 1080 } },

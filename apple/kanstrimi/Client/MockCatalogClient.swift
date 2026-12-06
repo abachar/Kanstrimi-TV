@@ -341,6 +341,20 @@ final class MockCatalogClient: CatalogClient {
         remembered.removeValue(forKey: rememberID(id))
     }
 
+    /// The demo plays alone: every provider is free. Tests: what each player asked and let go, and the answer (`connectAnswer`).
+    private(set) var connects: [(session: String, id: ContentID, variants: [String])] = []
+    private(set) var disconnects: [String] = []
+    var connectAnswer: ([String]) throws -> Connection = { Connection(variant: $0[0], notice: nil) }
+    func connect(session: String, id: ContentID, variants: [String]) async throws -> Connection {
+        connects.append((session, id, variants))
+        try await gate()
+        return try connectAnswer(variants)
+    }
+    func disconnect(session: String) async throws {
+        disconnects.append(session)
+        try await gate()
+    }
+
     // MARK: - Home
 
     func home() async throws -> HomeScreen {

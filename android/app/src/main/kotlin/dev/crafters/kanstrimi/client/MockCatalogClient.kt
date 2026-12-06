@@ -5,6 +5,7 @@ import dev.crafters.kanstrimi.contract.Card
 import dev.crafters.kanstrimi.contract.CatalogRow
 import dev.crafters.kanstrimi.contract.Channel
 import dev.crafters.kanstrimi.contract.ChannelGroup
+import dev.crafters.kanstrimi.contract.Connection
 import dev.crafters.kanstrimi.contract.ContentItem
 import dev.crafters.kanstrimi.contract.ContentKind
 import dev.crafters.kanstrimi.contract.FileFacts
@@ -124,6 +125,9 @@ class MockCatalogClient(private val assets: AssetManager, private val latencyMil
     override suspend fun removeFromResume(id: String) {}
     override suspend fun setWatched(id: String, watched: Boolean, season: Int?) {}
     override suspend fun setFavorite(id: String, favorite: Boolean) {}
+    /** Alone in the demo: the variant wanted is always granted. */
+    override suspend fun claimConnection(session: String, id: String, variants: List<String>): Connection = Connection(variants.first(), null)
+    override suspend fun releaseConnection(session: String) {}
 
     companion object {
         /** The start of the programme on air in `channel.json` and `channels.json`. */

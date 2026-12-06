@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// After 10 s without an image and the automatic attempts [20].
+/// After 10 s without an image and the automatic attempts [20]; or, nothing opened, every provider of the title playing
+/// on another device: then only the server's message, who plays, and OK.
 struct StreamFailureDialog: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.metrics) private var metrics
@@ -12,43 +13,16 @@ struct StreamFailureDialog: View {
             Color.black.opacity(0.75).ignoresSafeArea()
             VStack(alignment: .leading, spacing: 22) {
                 Text(player.context?.content.title ?? "").font(.title3).foregroundStyle(Theme.secondary)
-                Text("Le flux ne démarre pas").font(.system(size: metrics.dialogTitle, weight: .bold))
-                if let f = player.failure {
-                    Text("La vidéo n'a pas démarré après \(f.attempts) tentative\(f.attempts > 1 ? "s" : "").")
-                        .font(.body).foregroundStyle(Theme.secondary)
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    // Réessayer is the answer most of the time: first, the one filled button on a phone.
-                    if metrics.compact {
-                        Button { player.retryFromServer() } label: {
-                            Label("Réessayer", systemImage: "arrow.clockwise").font(.headline).phoneFullWidth(metrics, height: 40)
-                        }
-                        .prominentButtonStyle()
-                        .focused($focused)
-                    } else if let v = player.variant {
-                        Button { player.retryFromServer() } label: { Label("Réessayer · \(v.name)", systemImage: "arrow.clockwise").lineLimit(1) }
-                            .focused($focused)
+                if let busy = player.failure?.busy {
+                    Text("Fournisseur déjà utilisé").font(.system(size: metrics.dialogTitle, weight: .bold))
+                    Text(busy).font(.body).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button { player.stop() } label: {
+                        Text("OK").font(.headline).frame(minWidth: 120).phoneFullWidth(metrics, height: 40)
                     }
-                    let others = player.alternativeVariants
-                    if !others.isEmpty {
-                        Text("ou essayer une autre variante").font(.callout).foregroundStyle(Theme.secondary).padding(.top, 8)
-                        ScrollView {
-                            VariantList(variants: others, marks: { VariantMarks(failed: env.failedVariants.isFailed($0.id)) }, inline: true,
-                                        severalLanguages: (player.context?.variants.languages.count ?? 0) > 1) {
-                                player.playInstead($0)
-                            }
-                            // tvOS enlarges the focused row: room for it inside the scroll view, which clips.
-                            .padding(.vertical, Platform.isTV ? 16 : 0)
-                            .padding(.horizontal, Platform.isTV ? 40 : 0)
-                        }
-                        .padding(.horizontal, Platform.isTV ? -40 : 0)
-                        .frame(maxHeight: Platform.isTV ? 380 : 240)
-                    }
-                    if !metrics.compact {
-                        Button("Quitter", role: .cancel) { player.stop() }
-                    } else {
-                        Button("Quitter", role: .cancel) { player.stop() }.frame(maxWidth: .infinity).padding(.top, 2)
-                    }
+                    .prominentButtonStyle()
+                    .focused($focused)
+                } else {
+                    failed
                 }
             }
             .padding(metrics.panelPadding)
@@ -59,6 +33,47 @@ struct StreamFailureDialog: View {
         // Takes the focus on arrival: nothing else on screen is focusable, so the remote would be dead.
         .onAppear { focused = true }
         .onBackCommand { player.stop() }
+    }
+
+    @ViewBuilder private var failed: some View {
+        Text("Le flux ne démarre pas").font(.system(size: metrics.dialogTitle, weight: .bold))
+        if let f = player.failure {
+            Text("La vidéo n'a pas démarré après \(f.attempts) tentative\(f.attempts > 1 ? "s" : "").")
+                .font(.body).foregroundStyle(Theme.secondary)
+        }
+        VStack(alignment: .leading, spacing: 14) {
+            // Réessayer is the answer most of the time: first, the one filled button on a phone.
+            if metrics.compact {
+                Button { player.retryFromServer() } label: {
+                    Label("Réessayer", systemImage: "arrow.clockwise").font(.headline).phoneFullWidth(metrics, height: 40)
+                }
+                .prominentButtonStyle()
+                .focused($focused)
+            } else if let v = player.variant {
+                Button { player.retryFromServer() } label: { Label("Réessayer · \(v.name)", systemImage: "arrow.clockwise").lineLimit(1) }
+                    .focused($focused)
+            }
+            let others = player.alternativeVariants
+            if !others.isEmpty {
+                Text("ou essayer une autre variante").font(.callout).foregroundStyle(Theme.secondary).padding(.top, 8)
+                ScrollView {
+                    VariantList(variants: others, marks: { VariantMarks(failed: env.failedVariants.isFailed($0.id)) }, inline: true,
+                                severalLanguages: (player.context?.variants.languages.count ?? 0) > 1) {
+                        player.playInstead($0)
+                    }
+                    // tvOS enlarges the focused row: room for it inside the scroll view, which clips.
+                    .padding(.vertical, Platform.isTV ? 16 : 0)
+                    .padding(.horizontal, Platform.isTV ? 40 : 0)
+                }
+                .padding(.horizontal, Platform.isTV ? -40 : 0)
+                .frame(maxHeight: Platform.isTV ? 380 : 240)
+            }
+            if !metrics.compact {
+                Button("Quitter", role: .cancel) { player.stop() }
+            } else {
+                Button("Quitter", role: .cancel) { player.stop() }.frame(maxWidth: .infinity).padding(.top, 2)
+            }
+        }
     }
 }
 

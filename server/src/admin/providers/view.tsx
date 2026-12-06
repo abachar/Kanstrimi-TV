@@ -4,7 +4,8 @@ import { Badge, Busy, Card, Empty, Title } from "../ui";
 import { Icon } from "../icons";
 import { fmt } from "../format";
 
-export type AccountLine = { account: ProviderAccount; counts: Record<Kind, number> };
+/** `playing`: who plays from the account right now (one stream at a time per account). */
+export type AccountLine = { account: ProviderAccount; counts: Record<Kind, number>; playing: string[] };
 
 /** The fields of an account; `a` fills them for an edit, none for a new one. */
 function Fields({ a, prefix }: { a?: ProviderAccount; prefix: string }) {
@@ -56,7 +57,7 @@ function Fields({ a, prefix }: { a?: ProviderAccount; prefix: string }) {
 const total = (c: Record<Kind, number>) => c.live + c.vod + c.series;
 
 function AccountRow({ line, index, count }: { line: AccountLine; index: number; count: number }) {
-  const { account: a, counts } = line;
+  const { account: a, counts, playing } = line;
   const complete = isAccountComplete(a);
   const target = `test-${a.id}`;
   return (
@@ -96,6 +97,12 @@ function AccountRow({ line, index, count }: { line: AccountLine; index: number; 
             {a.url || "URL manquante"} · {a.username || "utilisateur manquant"}
             {total(counts) ? ` · ${fmt(counts.live)} chaînes, ${fmt(counts.vod)} films, ${fmt(counts.series)} séries` : " · rien d'importé"}
           </span>
+          {playing.map((p) => (
+            <span class="flex items-center gap-1 truncate text-sm">
+              <Icon name="play" cls="size-3.5 shrink-0" />
+              {p}
+            </span>
+          ))}
         </div>
         <div class="flex shrink-0 gap-1">
           <form method="post" action={`/admin/providers/${a.id}/up`}>
@@ -177,7 +184,7 @@ export function ProvidersView({ lines }: { lines: AccountLine[] }) {
           title="Comptes"
           icon="server"
           extra={fmt(lines.length)}
-          hint="Le traitement complet importe chaque compte actif ; un titre présent chez plusieurs n'apparaît qu'une fois, avec une source par fournisseur. Désactivé : son catalogue reste en base, plus servi. Supprimé : tout ce qu'il a apporté disparaît."
+          hint="Le traitement complet importe chaque compte actif ; un titre présent chez plusieurs n'apparaît qu'une fois, avec une source par fournisseur. Désactivé : son catalogue reste en base, plus servi. Supprimé : tout ce qu'il a apporté disparaît. Un seul flux à la fois par compte : une lecture prend un fournisseur libre, ou dit qui le tient ; ce qui joue s'affiche sous le compte."
         >
           {lines.length === 0 ? (
             <Empty title="Aucun fournisseur" sub="Ajoutez un compte ci-dessous, puis lancez le traitement complet." />

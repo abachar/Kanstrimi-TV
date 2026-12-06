@@ -22,6 +22,7 @@ import dev.crafters.kanstrimi.contract.Suggestion
 import dev.crafters.kanstrimi.contract.Suggestions
 import dev.crafters.kanstrimi.contract.Variant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -54,6 +55,8 @@ class PlayerService(
     private val onProgressReported: () -> Unit = {},
     /** The clock, injected by the tests: the time watched on a channel is counted on it. */
     private val now: () -> Instant = Instant::now,
+    /** This player's hold on a provider account: asked before each stream, kept while it plays, let go at the stop. */
+    private val connection: ProviderConnection = ProviderConnection(client, scope),
 ) : PlaybackEngine.Listener {
     enum class Phase { IDLE, OPENING, BUFFERING, PLAYING, PAUSED, ENDED, FAILED }
 
@@ -91,6 +94,8 @@ class PlayerService(
     var textTracks: List<EngineTrack> by mutableStateOf(emptyList()); private set
     var toast: Toast? by mutableStateOf(null); private set
     var failure: Failure? by mutableStateOf(null); private set
+    /** Every provider the title may play from is playing on another device of the home: the server's message, nothing plays. */
+    var busy: String? by mutableStateOf(null); private set
     /** Set while the « À suivre » card shows; counts down to 0. */
     var nextCountdown: Int? by mutableStateOf(null); private set
     /** « Si vous avez aimé… » of the title playing, asked once it has started; null before, and for a channel. */
@@ -153,6 +158,9 @@ class PlayerService(
     private var markersJob: Job? = null
     private var prefetchJob: Job? = null
     private var changeJob: Job? = null
+    /** The server asked which variant may open; until it answers, the engine's events are the previous stream's. */
+    private var claimJob: Job? = null
+    private var claiming = false
     private var markersAsked = false
     /** The picture of the stream open was reported: once per opening. */
     private var measureSent = false
@@ -326,7 +334,10 @@ class PlayerService(
         cancelTimers()
         restartJob?.cancel(); restartJob = null
         changeJob?.cancel(); changeJob = null
+        claimJob?.cancel(); claimJob = null; claiming = false
         engine.stop()
+        connection.release()
+        busy = null
         context = null; variant = null; channel = null; channels = emptyList()
         channelDetail = null; epg = Channel.Guide.empty
         phase = Phase.IDLE; time = 0.0; duration = 0.0; isMinimized = false; isBuffering = false
@@ -532,9 +543,14 @@ class PlayerService(
 
     // MARK: - Start pipeline
 
+    /**
+     * Every opening goes through here: a title, another variant, a retry, a zap, what follows. The variant is asked
+     * of the server first (`PUT /connections`, with the other variants of its language it would take instead), then
+     * the one it grants opens; all taken by another device: nothing opens, its message shows (`busy`).
+     */
     private fun start(ctx: PlaybackContext, v: Variant, position: Double?) {
         // A series' own variants name its streams and play nothing: never handed here.
-        val url = v.streamUrl ?: return
+        if (v.streamUrl == null) return
         if (context?.content?.id != ctx.content.id) {
             sendProgress(final = true)
             startAttempts = 0
@@ -555,7 +571,7 @@ class PlayerService(
         val changedVariant = variant?.id != v.id
         variant = v
         if (changedVariant && ctx.isLive) showGuide()
-        failure = null
+        failure = null; busy = null
         debugFrame = false; debugSideList = null
         phase = Phase.OPENING
         isBuffering = false
@@ -568,9 +584,37 @@ class PlayerService(
         opening += 1
         audioTracks = emptyList(); textTracks = emptyList(); streamFacts = null
 
+        // Undispatched: an answer at hand (the demo) opens at once. A late one, after another start or the stop, opens nothing.
+        val generation = opening
+        claimJob?.cancel()
+        claiming = true
+        claimJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val answer = connection.claim(ctx.content.id, v, chooser.fallbacks(v, ctx.variants))
+            if (opening != generation || context == null) return@launch
+            claiming = false
+            when (answer) {
+                is ProviderConnection.Answer.Busy -> presentBusy(answer.message)
+                is ProviderConnection.Answer.Open -> {
+                    // The variant granted, among the title's; not found there, the one wanted.
+                    val granted = answer.variantId?.let { id -> ctx.variants.firstOrNull { it.id == id && it.isPlayable } } ?: v
+                    if (granted.id != v.id) {
+                        variant = granted
+                        if (ctx.isLive) showGuide()
+                    }
+                    answer.notice?.let { showToast(it, null) }
+                    open(ctx, granted, position)
+                }
+            }
+        }
+    }
+
+    /** Opens the stream the server granted, and keeps its account held while it is open. */
+    private fun open(ctx: PlaybackContext, v: Variant, position: Double?) {
+        val url = v.streamUrl ?: return
         val resume = if (!ctx.isLive && (position ?: 0.0) > 1) position else null
         val description = MediaDescription(ctx.content.title, ctx.content.subtitle?.let { sub -> ctx.content.episode?.let { "$sub · ${it.shortCode}" } ?: sub }, ctx.content.backdrop)
         engine.load(url, ctx.isLive, resume, description)
+        connection.keep(ctx.content.id, v.id)
         armStartDeadline()
         armWatchdog()
         startProgressTicker()
@@ -723,8 +767,23 @@ class PlayerService(
         sendWatchTime(final = true)
         cancelTimers(keepCountdown = true)
         engine.stop()
+        connection.release()
         phase = Phase.FAILED
         failure = Failure(startAttempts, reason)
+    }
+
+    /**
+     * Every provider of the list plays on another device: nothing plays (the previous stream stops too), the
+     * account is let go, and the server's message shows alone: no retry, no other variant, only a way out.
+     */
+    private fun presentBusy(message: String) {
+        Log.i(TAG, "fournisseur pris : $message")
+        sendWatchTime(final = true)
+        cancelTimers()
+        engine.stop()
+        connection.release()
+        phase = Phase.FAILED
+        busy = message
     }
 
     private fun showToast(text: String, detail: String?) {
@@ -884,8 +943,8 @@ class PlayerService(
 
     override fun onPhase(phase: EnginePhase) {
         Log.i(TAG, "phase $phase temps ${time.toInt()} durée ${duration.toInt()}")
-        // After `stop()` or a failure the engine's last events are the old session's.
-        if (this.phase == Phase.IDLE || this.phase == Phase.FAILED) return
+        // After `stop()` or a failure, or while the server is asked, the engine's events are the old stream's.
+        if (claiming || this.phase == Phase.IDLE || this.phase == Phase.FAILED) return
         when (phase) {
             EnginePhase.IDLE -> return
             EnginePhase.LOADING -> { this.phase = Phase.OPENING; isBuffering = false }
@@ -918,19 +977,19 @@ class PlayerService(
 
     override fun onError(message: String) {
         Log.i(TAG, "erreur $message")
-        if (phase == Phase.IDLE || phase == Phase.FAILED) return
+        if (claiming || phase == Phase.IDLE || phase == Phase.FAILED) return
         handleStreamFailure()
     }
 
     override fun onUnsupported(codec: String) {
         Log.i(TAG, "image non décodable : $codec")
-        if (phase == Phase.IDLE || phase == Phase.FAILED) return
+        if (claiming || phase == Phase.IDLE || phase == Phase.FAILED) return
         // An equivalent variant most often carries the same picture: straight to the dialog, with the reason and the other variants.
         presentFailure("L'image de ce flux est en $codec, qu'aucun décodeur de cet appareil ne sait lire.")
     }
 
     override fun onTime(position: Double, duration: Double, bufferedPercent: Int) {
-        if (phase == Phase.IDLE || phase == Phase.FAILED) return
+        if (claiming || phase == Phase.IDLE || phase == Phase.FAILED) return
         bufferingProgress = bufferedPercent
         if (duration > 0 && this.duration != duration) { this.duration = duration; fetchMarkers() }
         if (phase == Phase.OPENING) return
@@ -942,10 +1001,12 @@ class PlayerService(
     }
 
     override fun onFirstFrame() {
+        if (claiming) return
         markStartedIfReady()
     }
 
     override fun onTracks() {
+        if (claiming) return
         audioTracks = engine.audioTracks
         textTracks = engine.textTracks
         streamFacts = engine.streamFacts
@@ -958,12 +1019,13 @@ class PlayerService(
 
     // MARK: - Debug
 
-    enum class PreviewState { vodPaused, opening, failure, nextEpisode, nextTitle, panel, variants, skipIntro, livePlaying }
+    enum class PreviewState { vodPaused, opening, failure, busy, nextEpisode, nextTitle, panel, variants, skipIntro, livePlaying }
 
     /** Previews and captures: puts the player in a given state without a stream, a drawn picture for the video. */
     fun debugPut(ctx: PlaybackContext, state: PreviewState, suggestions: Suggestions? = null, channels: List<Channel> = emptyList()) {
         engine.stop()
         cancelTimers()
+        claimJob?.cancel(); claiming = false; busy = null
         debugFrame = true
         debugSideList = null
         context = ctx
@@ -991,6 +1053,12 @@ class PlayerService(
             }
             PreviewState.vodPaused -> phase = Phase.PAUSED
             PreviewState.failure -> { phase = Phase.FAILED; failure = Failure(2) }
+            PreviewState.busy -> {
+                // Worded as the server words it, on the demo's provider and profile.
+                phase = Phase.FAILED
+                debugFrame = false
+                busy = "${variant?.provider?.name ?: "Ce fournisseur"} est déjà pris : Lina regarde « ${ctx.content.title} » sur « iPhone ». Un seul flux à la fois chez ce fournisseur."
+            }
             PreviewState.nextEpisode, PreviewState.nextTitle -> { phase = Phase.PLAYING; time = duration - 8; nextCountdown = 7 }
             PreviewState.panel -> phase = Phase.PLAYING
             PreviewState.variants -> {

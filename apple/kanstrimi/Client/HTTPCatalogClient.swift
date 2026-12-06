@@ -125,6 +125,14 @@ final class HTTPCatalogClient: CatalogClient {
         try await sendNoContent("DELETE", "playback/\(id.rawValue)/variant")
     }
 
+    func connect(session: String, id: ContentID, variants: [String]) async throws -> Connection {
+        struct Body: Encodable { let id: String; let variants: [String] }
+        return try await send("PUT", "connections/\(session)", body: Body(id: id.rawValue, variants: variants))
+    }
+    func disconnect(session: String) async throws {
+        try await sendNoContent("DELETE", "connections/\(session)")
+    }
+
     func setFavorite(id: ContentID, _ favorite: Bool) async throws {
         try await sendNoContent(favorite ? "PUT" : "DELETE", "favorites/\(id.rawValue)")
     }
@@ -221,6 +229,7 @@ final class HTTPCatalogClient: CatalogClient {
         case 401: return .unauthorized
         case 404 where body?.error.code == "unknown_profile": return .unknownProfile
         case 404: return .notFound
+        case 409 where body?.error.code == "busy": return .busy(body?.error.message ?? "Fournisseur déjà utilisé")
         default: return .server(body?.error.message ?? "Erreur serveur (\(status))")
         }
     }

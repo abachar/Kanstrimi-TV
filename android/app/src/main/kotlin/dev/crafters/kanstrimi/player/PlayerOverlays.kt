@@ -47,7 +47,7 @@ import dev.crafters.kanstrimi.ui.VariantList
 import dev.crafters.kanstrimi.ui.VariantMarks
 import dev.crafters.kanstrimi.ui.theme.Theme
 
-// The player's overlays: the loading badge, the toast, « Passer … », the failure dialog, « À suivre ».
+// The player's overlays: the loading badge, the toast, « Passer … », the failure dialog, the busy provider, « À suivre ».
 
 /** A round translucent button of the chrome. */
 @Composable
@@ -141,6 +141,27 @@ fun StreamFailureDialog(player: PlayerService) {
                 }
                 TextButton(onClick = { player.stop() }, modifier = Modifier.fillMaxWidth()) { Text("Quitter", color = Theme.text) }
             }
+        }
+    }
+}
+
+/**
+ * Every provider the title may play from is playing on another device of the home (one stream per account): the
+ * server's message, which says who plays, and a way out. No retry and no other variant: only the stop over there frees it.
+ */
+@Composable
+fun BusyDialog(player: PlayerService, message: String) {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.widthIn(max = 620.dp).background(Color(0xF21C1D23), RoundedCornerShape(28.dp)).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Text(player.context?.content?.title ?: "", style = MaterialTheme.typography.titleMedium, color = Theme.secondary)
+            Text(message, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Theme.text)
+            Button(
+                onClick = { player.stop() }, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Theme.text, contentColor = Color.Black),
+            ) { Text("OK", fontWeight = FontWeight.SemiBold) }
         }
     }
 }

@@ -7,6 +7,7 @@ import dev.crafters.kanstrimi.contract.Card
 import dev.crafters.kanstrimi.contract.CatalogRow
 import dev.crafters.kanstrimi.contract.Channel
 import dev.crafters.kanstrimi.contract.ChannelGroup
+import dev.crafters.kanstrimi.contract.Connection
 import dev.crafters.kanstrimi.contract.ContentItem
 import dev.crafters.kanstrimi.contract.ContentKind
 import dev.crafters.kanstrimi.contract.DynamicRange
@@ -34,6 +35,7 @@ import dev.crafters.kanstrimi.contract.ServerInfo
 import dev.crafters.kanstrimi.contract.Studio
 import dev.crafters.kanstrimi.contract.Suggestions
 import dev.crafters.kanstrimi.contract.Variant
+import kotlinx.coroutines.CompletableDeferred
 
 /** Variants built by hand, like the Apple tests' `Fixtures`. */
 object Fixtures {
@@ -195,6 +197,25 @@ class FakeCatalogClient : CatalogClient {
         channelAsked.add(id)
         return channelAnswer?.invoke(id) ?: error("unused")
     }
+
+    /** `PUT /connections/{session}` as received: the session, the content, the variants (the one wanted first). */
+    data class Claim(val session: String, val id: String, val variants: List<String>)
+    val claims = ArrayList<Claim>()
+    /** The sessions let go (`DELETE /connections/{session}`), in order. */
+    val releases = ArrayList<String>()
+    /** The server's answer to an ask: the one wanted unless a test says otherwise. */
+    var claimAnswer: (List<String>) -> Connection = { Connection(it.first(), null) }
+    /** Thrown instead of answering: `CatalogException.Busy`, or the server unreachable. */
+    var claimFails: Exception? = null
+    /** Set: the answer waits for it, like a server that takes its time. */
+    var claimGate: CompletableDeferred<Unit>? = null
+    override suspend fun claimConnection(session: String, id: String, variants: List<String>): Connection {
+        claims += Claim(session, id, variants)
+        claimGate?.await()
+        claimFails?.let { throw it }
+        return claimAnswer(variants)
+    }
+    override suspend fun releaseConnection(session: String) { releases += session }
 
     override suspend fun createDevice(): PairingCode = error("unused")
     override suspend fun pollDevice(code: String): PairingStatus = error("unused")

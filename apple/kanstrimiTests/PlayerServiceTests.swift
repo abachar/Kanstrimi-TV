@@ -75,9 +75,37 @@ final class FakeInsetEngine: InsetEngine {
     func emit(_ phase: PlaybackPhase) { phases.send(phase) }
 }
 
+/// The server's arbitration of provider accounts as the tests play it: the variant wanted at once unless `answer` says
+/// otherwise; `deferred` keeps the answer until `answerNow`, as a slow network would.
+@MainActor
+final class FakeConnectionGate: ConnectionGate {
+    private(set) var asked: [(id: ContentID, wanted: String, fallbacks: [String])] = []
+    private(set) var releases = 0
+    var answer: ((Variant, [Variant]) -> ConnectionOutcome)?
+    var deferred = false
+    private var waiting: (() -> Void)?
+
+    func acquire(_ id: ContentID, wanted: Variant, fallbacks: [Variant], done: @escaping (ConnectionOutcome) -> Void) {
+        asked.append((id, wanted.id, fallbacks.map(\.id)))
+        let outcome = answer?(wanted, fallbacks) ?? .granted(wanted, notice: nil)
+        if deferred { waiting = { done(outcome) } } else { waiting = nil; done(outcome) }
+    }
+    func release() {
+        releases += 1
+        waiting = nil
+    }
+    func answerNow() {
+        let w = waiting
+        waiting = nil
+        w?()
+    }
+}
+
 @MainActor
 struct PlayerServiceTests {
     let engine = FakePlaybackEngine()
+    /// The big video's hold; the preview and the vignette get their own.
+    let gate = FakeConnectionGate()
     let inset: FakeInsetEngine
     let player: PlayerService
     let client: MockCatalogClient
@@ -89,9 +117,11 @@ struct PlayerServiceTests {
         client = MockCatalogClient(scenario: scenario)
         let inset = FakeInsetEngine()
         self.inset = inset
+        var made = 0
         player = PlayerService(client: client, preferences: Preferences(defaults: defaults),
                                failedVariants: FailedVariantsStore(), progressQueue: ProgressQueue(fileURL: Fixtures.tempFile("queue")),
-                               playback: engine, vignette: Vignette(makeEngine: { inset }))
+                               playback: engine, vignette: Vignette(makeEngine: { inset }),
+                               connections: { [gate] in made += 1; return made == 1 ? gate : FakeConnectionGate() })
     }
 
     private static func url(_ name: String) -> URL { URL(string: "http://provider.test/movie/u/p/\(name).mkv")! }
@@ -597,6 +627,70 @@ struct PlayerServiceTests {
     func noMinimizeOffTV() {
         player.play(Self.channel("live:a", streams: [("a1", 1)]))
         #expect(!player.offersMinimize)
+        player.stop()
+    }
+
+    // MARK: - One stream per provider account
+
+    @Test("Rien ne s'ouvre avant la réponse du serveur, qui reçoit la variante voulue puis ses équivalentes")
+    func opensOnceTheServerAnswers() {
+        gate.deferred = true
+        player.play(Self.film(streams: ["a", "b"]))
+        #expect(engine.loads.isEmpty)
+        #expect(gate.asked.map(\.wanted) == ["a"])
+        #expect(gate.asked.first?.fallbacks == ["b"])
+        gate.answerNow()
+        #expect(engine.loads == [Self.url("a")])
+        player.stop()
+    }
+
+    @Test("Le fournisseur voulu est pris ailleurs : la variante donnée par le serveur s'ouvre, son message en toast")
+    func serverGivesAnotherVariant() {
+        gate.answer = { _, fallbacks in .granted(fallbacks[0], notice: "Fournisseur 1 est pris : Lina regarde « Dune » sur « iPhone ».") }
+        player.play(Self.film(streams: ["a", "b"]))
+        #expect(engine.loads == [Self.url("b")])
+        #expect(player.variant?.id == "b")
+        #expect(player.toast?.detail == "Fournisseur 1 est pris : Lina regarde « Dune » sur « iPhone ».")
+        player.stop()
+    }
+
+    @Test("Tous les fournisseurs pris : le message du serveur, rien ne s'ouvre ni ne se réessaie")
+    func busyBlocks() async throws {
+        gate.answer = { _, _ in .busy("Fournisseur 1 est déjà pris : Lina regarde « Dune » sur « iPhone ».") }
+        player.play(Self.film(streams: ["a"]))
+        #expect(engine.loads.isEmpty)
+        #expect(player.phase == .failed)
+        #expect(player.failure?.busy == "Fournisseur 1 est déjà pris : Lina regarde « Dune » sur « iPhone ».")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(engine.loads.isEmpty)
+        #expect(gate.asked.count == 1)
+        player.stop()
+    }
+
+    @Test("Une réponse arrivée après l'arrêt n'ouvre rien, et l'arrêt rend le fournisseur")
+    func lateAnswerOpensNothing() {
+        gate.deferred = true
+        player.play(Self.film(streams: ["a"]))
+        let before = gate.releases
+        player.stop()
+        #expect(gate.releases == before + 1)
+        gate.answerNow()
+        #expect(engine.loads.isEmpty)
+    }
+
+    @Test("Les événements du flux précédent n'agissent pas tant que le serveur n'a pas répondu pour le suivant")
+    func oldStreamEventsWaitForTheAnswer() async throws {
+        player.play(Self.film(streams: ["a"]))
+        engine.emit(.playing)
+        try await settle { player.phase == .playing }
+        gate.deferred = true
+        player.play(Self.film("tmdb:movie:949", streams: ["b"]))
+        engine.emit(.error("connexion fermée"))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(engine.loads == [Self.url("a")])
+        #expect(player.phase == .opening)
+        gate.answerNow()
+        #expect(engine.loads == [Self.url("a"), Self.url("b")])
         player.stop()
     }
 }

@@ -16,6 +16,18 @@ class VariantChooserTest {
     private fun remembered(id: String, language: String, quality: Quality, dr: DynamicRange? = null, edition: String? = null) =
         RememberedVariant(id, language, quality, dr, edition, label = "")
 
+    // MARK: - Fallbacks asked of the server
+
+    @Test
+    fun `replis d'une variante - sa langue seulement, les équivalentes d'abord, sans celles en échec ni celle voulue`() {
+        val wanted = variants.first { it.id == "vf-4k-hdr" }
+        assertEquals(listOf("vf-4k-hdr-b", "vf-4k-dv", "vf-fhd"), VariantChooser(Quality.UHD, uhd).fallbacks(wanted, variants).map { it.id })
+        assertEquals(listOf("vf-4k-dv", "vf-fhd"), VariantChooser(Quality.UHD, uhd) { it == "vf-4k-hdr-b" }.fallbacks(wanted, variants).map { it.id })
+        // A series' own variants have no stream: never offered.
+        val withSeries = variants + Fixtures.variant("vf-serie", "VF", Quality.UHD, dr = DynamicRange.HDR, url = null)
+        assertEquals(listOf("vf-4k-hdr-b", "vf-4k-dv", "vf-fhd"), VariantChooser(Quality.UHD, uhd).fallbacks(wanted, withSeries).map { it.id })
+    }
+
     // MARK: - Without a choice
 
     @Test

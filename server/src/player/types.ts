@@ -384,5 +384,16 @@ export type ProfileWire = { id: number; name: string; is_default: boolean; avata
 export type Profiles = { profiles: ProfileWire[] };
 
 export type ApiError = {
-  error: { code: "unauthorized" | "not_found" | "unknown_profile" | "bad_request" | "upstream" | "too_many_requests"; message: string };
+  error: {
+    code: "unauthorized" | "not_found" | "unknown_profile" | "bad_request" | "upstream" | "too_many_requests" | "busy";
+    message: string;
+  };
 };
+
+/**
+ * `PUT /connections/{session}`: the variant the player may open, one of those it sent (the one it wanted, else one it
+ * listed after on a provider nobody plays from). `notice` says why it is not the one wanted (« iPTVisions est pris :
+ * Lina regarde « Dune » sur « iPhone ». Lecture chez AliBaba. »), null otherwise. Every provider of the list taken by
+ * another device: 409 `busy`, whose message says who plays.
+ */
+export type Connection = { variant: string; notice: string | null };

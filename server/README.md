@@ -254,6 +254,16 @@ par son index.
   flux lui-même. Dans l'admin, l'écran Flux montre « mesuré 1920 × 1080 · annoncé 4K » et cherche par `mesuré:oui`.
 - **Liens de lecture** : `stream_url` est l'URL du fournisseur de la variante, compte compris, envoyée aux seuls appareils appairés ;
   l'app la lit elle-même (le fournisseur répond encore un `302` vers son backend) et ne redemande `/playback` qu'au « Réessayer » d'une panne.
+- **Un flux à la fois par compte** (`player/connections.ts`) : un second flux sur le même compte, depuis un autre
+  appareil, fait bloquer tout le monde par le fournisseur pendant un moment. Chaque lecteur d'une app (la grande vidéo,
+  la vignette de l'Apple TV, l'aperçu du Direct) est une session qui demande avant d'ouvrir un flux
+  (`PUT /connections/{session}` : le contenu et les variantes qu'il accepte, la voulue d'abord), redemande toutes les
+  30 s tant qu'il lit et rend la main à l'arrêt (`DELETE`) ; muette 90 s, la session lâche son compte. La voulue est
+  accordée sauf si un autre appareil lit sur son compte (une autre session du même appareil lui cède : l'app ferme sa
+  vignette ou son aperçu) ; sinon la première de la liste sur un compte libre, avec `notice` (« iPTVisions est pris :
+  Lina regarde « Dune » sur « iPhone ». Lecture chez AliBaba. ») ; aucune : 409 `busy`, dont le message dit qui lit,
+  et l'app bloque. En mémoire : après un redémarrage, les relances des lecteurs reprennent leurs comptes. La page
+  Fournisseurs montre qui lit sur chaque compte.
 - **Ne jamais journaliser une URL brute** : le mot de passe Xtream y circule. Passer par `requestLogger()`.
 - **Liste d'attente** (`catalog/waitlist.ts`, admin › Application) : des films cherchés sur TMDB avant que le fournisseur ne les ait,
   chacun pour un profil. Dès qu'un contenu que ce profil voit porte leur clé `tmdb:movie:<id>`, ils passent en tête de son Top

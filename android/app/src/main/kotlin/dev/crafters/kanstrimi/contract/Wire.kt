@@ -576,5 +576,14 @@ data class PictureSize(val width: Int, val height: Int)
 @Serializable
 data class MeasureResult(val quality: Quality, val changed: Boolean)
 
+/**
+ * `PUT /connections/{session}`: the variant the player may open, one of those it sent (the one it wanted, else one it
+ * listed after on a provider nobody plays from). `notice` says why it is not the one wanted (« iPTVisions est pris :
+ * Lina regarde « Dune » sur « iPhone ». Lecture chez AliBaba. »), null otherwise. Every provider of the list taken by
+ * another device: 409 `busy` (`CatalogException.Busy`), whose message says who plays.
+ */
+@Serializable
+data class Connection(val variant: String, val notice: String? = null)
+
 /** `PUT /playback/{id}/progress`: where a title stands, `position` and `duration` in seconds. */
 data class ProgressReport(val contentId: String, val position: Double, val duration: Double, val sentAt: Instant = Instant.now())

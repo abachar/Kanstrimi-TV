@@ -120,7 +120,7 @@ fun PlayerScreen() {
         )
         if (player.isMinimized) return@Box
 
-        val dialogUp = player.failure != null || player.nextCountdown != null || sideList != null
+        val dialogUp = player.failure != null || player.busy != null || player.nextCountdown != null || sideList != null
         if (!dialogUp) {
             Box(
                 modifier = Modifier.fillMaxSize()
@@ -160,7 +160,7 @@ fun PlayerScreen() {
         }
 
         // A list beside the video takes the place of the controls: its own edge is where their buttons are.
-        AnimatedVisibility(visible = controlsVisible && sideList == null && player.failure == null && !player.isChangingTitle, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = controlsVisible && sideList == null && player.failure == null && player.busy == null && !player.isChangingTitle, enter = fadeIn(), exit = fadeOut()) {
             PlayerControls(
                 player = player, env = env, scrubTime = scrubTime, panel = panel, onPanel = { panel = it; showControls() },
                 onExit = { player.stop() }, onPictureInPicture = if (pip.isAvailable) ({ pip.enter(engine) }) else null,
@@ -182,6 +182,7 @@ fun PlayerScreen() {
         if (player.isChangingTitle) Box(modifier = Modifier.fillMaxSize().background(Color.Black))
         if (player.nextCountdown != null) NextEpisodeCard(player)
         if (player.failure != null) StreamFailureDialog(player)
+        player.busy?.let { BusyDialog(player, it) }
     }
 }
 

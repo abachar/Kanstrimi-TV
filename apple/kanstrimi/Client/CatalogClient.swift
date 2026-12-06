@@ -8,6 +8,8 @@ nonisolated enum CatalogError: Error, LocalizedError, Equatable {
     /// 404 `unknown_profile`: the profile this device was on no longer exists; the app picks again.
     case unknownProfile
     case notFound
+    /// 409 `busy`: every provider of the variants asked for is playing on another device; the server's message says who.
+    case busy(String)
     case server(String)
     case decoding(String)
 
@@ -17,6 +19,7 @@ nonisolated enum CatalogError: Error, LocalizedError, Equatable {
         case .unauthorized: "Cet appareil a été dissocié"
         case .unknownProfile: "Ce profil n'existe plus"
         case .notFound: "Introuvable"
+        case .busy(let m): m
         case .server(let m): m
         case .decoding(let m): "Réponse illisible : \(m)"
         }
@@ -141,6 +144,11 @@ protocol CatalogClient: AnyObject {
     func rememberVariant(id: ContentID, _ variantID: String) async throws
     /// `DELETE /playback/{id}/variant`: the title starts on the best variant again.
     func forgetVariant(id: ContentID) async throws
+    /// `PUT /connections/{session}`: the provider account a player may open a stream from, `variants` the one wanted
+    /// first; sent again every 30 s while it plays. Throws `busy` when every provider listed plays on another device.
+    func connect(session: String, id: ContentID, variants: [String]) async throws -> Connection
+    /// `DELETE /connections/{session}`: the player stopped, its provider is free.
+    func disconnect(session: String) async throws
 
     // Search and favourites
     /// `GET /search?q=`: films, series and channels at once.

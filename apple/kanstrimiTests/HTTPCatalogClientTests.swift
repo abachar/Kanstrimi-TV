@@ -426,6 +426,28 @@ struct HTTPCatalogClientTests {
         #expect(body["height"] as? Int == 800)
     }
 
+    @Test("Fournisseur : PUT /connections/{session} avec le contenu et les variantes, 409 busy porte le message du serveur, DELETE rend la main")
+    func connectionTravels() async throws {
+        answer(200, try golden("connection"))
+        let c = try await client.connect(session: "salon-main-1", id: ContentID("tmdb:movie:603"), variants: ["src-i1", "src-i2"])
+        #expect(c == Connection(variant: "src-i1", notice: nil))
+        #expect(try last.httpMethod == "PUT")
+        #expect(try last.url?.path() == "/player/connections/salon-main-1")
+        let body = try #require(JSONSerialization.jsonObject(with: StubProtocol.bodies.last ?? Data()) as? [String: Any])
+        #expect(body["id"] as? String == "tmdb:movie:603")
+        #expect(body["variants"] as? [String] == ["src-i1", "src-i2"])
+
+        answer(409, #"{"error":{"code":"busy","message":"iPTVisions est déjà pris : Lina regarde « Dune » sur « iPhone »."}}"#)
+        await #expect(throws: CatalogError.busy("iPTVisions est déjà pris : Lina regarde « Dune » sur « iPhone »."), performing: {
+            try await client.connect(session: "salon-main-1", id: ContentID("tmdb:movie:603"), variants: ["src-i1"])
+        })
+
+        answer(204, "")
+        try await client.disconnect(session: "salon-main-1")
+        #expect(try last.httpMethod == "DELETE")
+        #expect(try last.url?.path() == "/player/connections/salon-main-1")
+    }
+
     @Test("Chaînes les plus regardées : POST …/watch-time, rangée d'accueil, rang sur /channels, type de rangée inconnu toléré")
     func mostWatchedChannelsTravel() async throws {
         answer(204, "")

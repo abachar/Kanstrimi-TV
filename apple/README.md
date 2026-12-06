@@ -67,6 +67,13 @@ onglets sont `sidebarAdaptable` sur iOS : barre en bas sur l'iPhone, barre en ha
 - **Une seule connexion au fournisseur** : `maxConcurrentSourceRequests: 1`, et l'aperçu du Direct (son propre
   `PlayerCore`, sonore dès que l'image paraît) est coupé avant toute lecture. La vignette tient un second flux, toujours
   chez un autre fournisseur que la grande vidéo ; tant qu'elle ou le lecteur réduit joue, l'aperçu reste coupé. Pas d'option du moteur qui ouvrirait une seconde connexion (`confirmAtmos`).
+  Entre les appareils du foyer, c'est le serveur qui arbitre (`ProviderLease`, `PUT /connections/{session}`) : la
+  grande vidéo, la vignette et l'aperçu ont chacun leur session, demandent avant d'ouvrir un flux (la variante voulue,
+  puis ses replis de même langue, `VariantChooser.fallbacks`), redemandent toutes les 30 s et rendent la main à
+  l'arrêt. Rien ne s'ouvre avant la réponse (les événements du flux précédent sont ignorés entre-temps). Le serveur
+  rend la voulue ou un repli sur un fournisseur libre (son `notice` en toast) ; tout est pris ailleurs : son message
+  (qui lit, où) et OK, sans « Réessayer » ; l'aperçu et la vignette l'écrivent à la place de l'image. Serveur
+  injoignable : la lecture part quand même.
 - **ATS** : `NSAllowsArbitraryLoads`, les `stream_url` sont des URL `http://` du fournisseur.
 - **Direct** : décodé par le moteur (`preferredDecodePath: .software`), image en 0,6 s contre 6 s par le HLS local
   d'AVPlayer ; jamais de pause, comme une télé. Fenêtre de retour de 30 s (`dvrWindowSeconds`) : seule voie où le moteur

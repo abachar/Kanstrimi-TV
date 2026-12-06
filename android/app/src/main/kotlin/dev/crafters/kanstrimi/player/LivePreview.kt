@@ -17,6 +17,11 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import dev.crafters.kanstrimi.contract.Variant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TAG = "kanstrimi.player"
 
@@ -24,10 +29,13 @@ private const val TAG = "kanstrimi.player"
  * The side preview of the Direct screen, like the Apple app's `LivePreview`: a second ExoPlayer of its own, built
  * at the first `show`, muted until its first picture then heard. The account allows one connection, so whoever
  * starts a playback calls `stop()` first; the Direct screen stops it as soon as it is covered or left. A channel
- * shown again within the 400 ms debounce costs nothing. Its state is Compose state for the screen.
+ * shown again within the 400 ms debounce costs nothing. Like the player, it asks the server before it opens a stream
+ * (its own session, `connection`), keeps the account while it shows and lets go at the stop; every provider taken by
+ * another device: the server's message in place of the picture, nothing tried again. Its state is Compose state
+ * for the screen.
  */
 @OptIn(UnstableApi::class)
-class LivePreview(context: Context) {
+class LivePreview(context: Context, private val connection: ProviderConnection, private val scope: CoroutineScope) {
     private val context = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
 
@@ -41,12 +49,13 @@ class LivePreview(context: Context) {
     /** The stream failed: the placeholder says so, nothing retried. */
     var failed: Boolean by mutableStateOf(false)
         private set
-    /** With `failed`, the caption when it is the picture's codec (ExoPlayer only here); null for a plain failure. */
+    /** With `failed`, the caption: the picture's codec (ExoPlayer only here), or who plays the provider; null for a plain failure. */
     var failedReason: String? by mutableStateOf(null)
         private set
 
-    private var pendingUrl: String? = null
-    private val debounce = Runnable { pendingUrl?.let { start(it) } }
+    /** The variant wanted and those the server may grant instead, until the debounce runs out. */
+    private var pending: Pair<Variant, List<Variant>>? = null
+    private var job: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onRenderedFirstFrame() {
@@ -59,6 +68,7 @@ class LivePreview(context: Context) {
             failed = true
             hasImage = false
             release()
+            connection.release()
         }
         override fun onTracksChanged(tracks: Tracks) {
             val codec = ExoPlaybackEngine.unsupportedVideo(tracks) ?: return
@@ -67,27 +77,49 @@ class LivePreview(context: Context) {
             failedReason = "Aperçu indisponible · image en $codec, lisible en plein écran"
             failed = true
             hasImage = false
-            handler.post { if (failed) release() }
+            handler.post { if (failed) { release(); connection.release() } }
         }
     }
 
-    /** Shows `id` from `url` after the debounce; the same channel again only takes a fresher link while it waits. */
-    fun show(id: String, url: String) {
+    /**
+     * Shows channel `id` in `wanted` after the debounce, or in one of `fallbacks` (`VariantChooser.fallbacks`) when
+     * the server grants it instead; the same channel again only takes fresher variants while it waits.
+     */
+    fun show(id: String, wanted: Variant, fallbacks: List<Variant>) {
         if (id == channelId) {
-            if (pendingUrl != null) pendingUrl = url
+            if (pending != null) pending = wanted to fallbacks
             return
         }
         stop()
         channelId = id
-        pendingUrl = url
-        handler.postDelayed(debounce, DEBOUNCE_MS)
+        pending = wanted to fallbacks
+        job = scope.launch {
+            delay(DEBOUNCE_MS)
+            val (v, others) = pending ?: return@launch
+            pending = null
+            // Cancelled by `stop()` or another channel: a late answer opens nothing.
+            when (val answer = connection.claim(id, v, others)) {
+                is ProviderConnection.Answer.Busy -> {
+                    connection.release()
+                    failedReason = answer.message
+                    failed = true
+                }
+                is ProviderConnection.Answer.Open -> {
+                    val granted = answer.variantId?.let { g -> (listOf(v) + others).firstOrNull { it.id == g } } ?: v
+                    val url = granted.streamUrl ?: return@launch
+                    start(url)
+                    connection.keep(id, granted.id)
+                }
+            }
+        }
     }
 
-    /** Synchronous: nothing of the preview is still connecting or playing when it returns. */
+    /** Synchronous: nothing of the preview is still connecting or playing when it returns, and the account is let go. */
     fun stop() {
-        handler.removeCallbacks(debounce)
-        pendingUrl = null
+        job?.cancel(); job = null
+        pending = null
         release()
+        connection.release()
         channelId = null
         hasImage = false
         failed = false
@@ -95,7 +127,6 @@ class LivePreview(context: Context) {
     }
 
     private fun start(url: String) {
-        pendingUrl = null
         hasImage = false
         failed = false
         failedReason = null

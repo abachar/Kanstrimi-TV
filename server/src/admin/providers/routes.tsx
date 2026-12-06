@@ -13,6 +13,7 @@ import {
 } from "@/config";
 import { launch, variantCountsByAccount } from "@/catalog";
 import { testXtream } from "@/providers/xtream";
+import { playingByAccount } from "@/player";
 import { describeError } from "@/shared";
 import { page, back, zerr, intParam, checked } from "../http";
 import { InlineResult } from "../ui";
@@ -48,7 +49,12 @@ const withErrors = async (c: Parameters<typeof back>[0], ok: string, fn: () => P
 
 providersRoutes.get("/", async (c) => {
   const [accounts, counts] = await Promise.all([listAccounts(), variantCountsByAccount()]);
-  const lines = accounts.map((account) => ({ account, counts: counts.get(account.id) ?? { live: 0, vod: 0, series: 0 } }));
+  const playing = playingByAccount();
+  const lines = accounts.map((account) => ({
+    account,
+    counts: counts.get(account.id) ?? { live: 0, vod: 0, series: 0 },
+    playing: playing.get(account.id) ?? [],
+  }));
   return page(c, "Fournisseurs", <ProvidersView lines={lines} />);
 });
 

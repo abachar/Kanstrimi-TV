@@ -1,5 +1,6 @@
 package dev.crafters.kanstrimi.client
 
+import dev.crafters.kanstrimi.contract.Connection
 import dev.crafters.kanstrimi.contract.MeasureResult
 import dev.crafters.kanstrimi.contract.PictureSize
 import dev.crafters.kanstrimi.contract.ProfileSettings
@@ -44,6 +45,10 @@ class HttpCatalogClientTest {
         assertTrue(HttpCatalogClient.error(404, """{"error":{"code":"not_found","message":"Contenu introuvable"}}""") is CatalogException.NotFound)
         assertEquals("Fournisseur muet", HttpCatalogClient.error(500, """{"error":{"code":"upstream","message":"Fournisseur muet"}}""").message)
         assertEquals("Erreur serveur (503)", HttpCatalogClient.error(503, "").message)
+        // Every provider taken by another device: its own error, with the server's message saying who plays.
+        val busy = HttpCatalogClient.error(409, """{"error":{"code":"busy","message":"AliBaba est déjà pris : Lina regarde « Dune » sur « iPhone »."}}""")
+        assertTrue(busy is CatalogException.Busy)
+        assertEquals("AliBaba est déjà pris : Lina regarde « Dune » sur « iPhone ».", busy.message)
     }
 
     @Test
@@ -59,6 +64,7 @@ class HttpCatalogClientTest {
                 request.url.encodedPath.endsWith("/programmes") -> "[]"
                 request.url.encodedPath.endsWith("/settings") -> profile
                 request.url.encodedPath.endsWith("/measure") -> """{"quality":"FHD","changed":true}"""
+                request.url.encodedPath.contains("/connections/") && request.method == "PUT" -> """{"variant":"src-i2","notice":"iPTVisions est pris."}"""
                 else -> ""
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(answer.toResponseBody()).build()
@@ -72,6 +78,8 @@ class HttpCatalogClientTest {
             assertEquals(MeasureResult(Quality.FHD, changed = true), client.reportMeasure("tmdb:tv:1396:s01e02", "src-e2", PictureSize(1920, 1080)))
             val answered = client.updateSettings(ProfileSettingsPatch(ProfileSettings(Quality.FHD, autoPlayNext = true, rememberVariants = false, switchVariantOnFailure = true)))
             assertFalse(answered.settings.rememberVariants)
+            assertEquals(Connection("src-i2", "iPTVisions est pris."), client.claimConnection("3f2a-session-1", "tmdb:movie:603", listOf("src-i1", "src-i2")))
+            client.releaseConnection("3f2a-session-1")
         }
         http.dispatcher.executorService.shutdown()
         assertEquals(
@@ -82,6 +90,8 @@ class HttpCatalogClientTest {
                 "GET /player/channels/live:fr-tf1/programmes",
                 """POST /player/playback/tmdb:tv:1396:s01e02/measure {"variant":"src-e2","width":1920,"height":1080}""",
                 """PUT /player/profiles/me/settings {"max_quality":"FHD","auto_play_next":true,"remember_variants":false,"switch_variant_on_failure":true}""",
+                """PUT /player/connections/3f2a-session-1 {"id":"tmdb:movie:603","variants":["src-i1","src-i2"]}""",
+                "DELETE /player/connections/3f2a-session-1",
             ),
             sent,
         )
