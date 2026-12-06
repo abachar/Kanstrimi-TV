@@ -77,3 +77,7 @@ Ce qui vient après la V1.4 (tvOS, iPhone, iPad), par version, puis les idées n
   - **Collections thématiques** : dernière rangée d'accueil prévue, par IA validée dans l'admin ou par genres et mots-clés TMDB.
   - **Plus de génériques** : le dernier chapitre d'un film pris pour son générique (souvent juste, parfois faux de
     plusieurs minutes), à mesurer d'abord sur de vrais fichiers.
+  - **Chaînes mal reconnues au Direct** : une chaîne au nom d'une seule lettre (« E! », « A+ ») ne se rattache jamais
+    (`nameKeys` écarte ces noms). À revérifier avant d'y toucher : Claude répond parfois une chaîne sœur (« CSTAR HITS »
+    rangée sous C Star, « MTV LIVE » sous MTV) malgré sa consigne, et les chaînes qu'il nomme mais qu'iptv-org ne
+    connaît pas se créent une par une dans l'admin (environ 420).
