@@ -136,7 +136,7 @@ par son index.
   navigateur, envoyée en data URL, réencodée en WebP 256 px par `sharp`, gardée en base), ses réglages de lecture
   (qualité maximale, suite automatique, variantes mémorisées, changement de variante : les mêmes sur tous ses appareils,
   l'app les change aussi par `PUT /profiles/me/settings` ; un téléphone ou une tablette plafonne de lui-même à FHD),
-  ses trois filtres avec prévisualisation, « Appliquer maintenant » (l'étape `filters` pour ce seul profil, en fond), « Définir par défaut »,
+  ses trois filtres avec prévisualisation et « Désactiver » / « Activer », « Appliquer maintenant » (l'étape `filters` pour ce seul profil, en fond), « Définir par défaut »,
   « Supprimer ». Un profil créé est jugé aussitôt en fond. Favoris, Historique et Liste d'attente montrent le profil de
   chaque ligne (la liste d'attente ajoute pour le profil choisi en tête du formulaire) ; la fiche d'un contenu agit pour
   le profil choisi (`?profile=`, onglets « Pour »), le profil par défaut sans rien dire ; les écrans Live, Films, Séries
@@ -154,7 +154,7 @@ par son index.
   les deux, écrit toujours le préfixe. Un filtre et une recherche de flux se jugent flux par flux, leurs mots de
   fiche lus sur la fiche du flux. Vérifiée mot par mot avant tout SQL, ses valeurs toujours en paramètres.
 - **Filtres** (`app_profile_filters`) : par profil, un au plus par type, une requête qui dit ce que ce profil voit, comme une
-  recherche dit ce qu'elle affiche ; sans filtre (ou vide), le profil voit tout. Il se juge variante par variante, ses champs de
+  recherche dit ce qu'elle affiche ; sans filtre (vide, ou désactivé : `enabled` false, sa requête gardée), le profil voit tout. Il se juge variante par variante, ses champs de
   fiche lus sur la fiche de la variante (`app_profile_streams` : gardée pour ce profil ; `catalog_streams.filtered` :
   true écartée par tous, null pas encore jugée) ; une fiche sans variante gardée disparaît pour ce profil. Par exemple
   `xtream.marché:"fr" || (xtream.marché:"ar" && (catalogue.pays:maroc || (catalogue.thème:"sport" && catalogue.pays:aucun)))`

@@ -399,6 +399,16 @@ describe("admin", () => {
     expect(page).toContain("xtream.marché:&quot;fr&quot;</textarea>");
     expect(page).toContain("tout est vu"); // the films and series have none
     expect(await html("/admin/profiles")).toContain("filtres à appliquer");
+    // « Désactiver » keeps the query and says so; « Activer » puts it back.
+    expect(page).toContain('name="enabled" value="0"');
+    expect(flash(await post(`${me}/filters`, { kind: "live", query: 'xtream.marché:"fr"', enabled: "0" }))).toContain("Filtre désactivé");
+    const off = await html(me);
+    expect(off).toContain("désactivé · tout est vu");
+    expect(off).toContain("xtream.marché:&quot;fr&quot;</textarea>");
+    expect(off).toContain('name="enabled" value="1"');
+    expect(await html("/admin/profiles")).toContain("tout (filtre désactivé)");
+    expect(flash(await post(`${me}/filters`, { kind: "live", query: 'xtream.marché:"fr"', enabled: "1" }))).toContain("Filtre activé");
+    expect(await html(me)).not.toContain("désactivé · tout est vu");
     const invalid = await (await post(`${me}/filters`, { kind: "vod", query: "catalogue.titre:/(/" })).text();
     expect(invalid).toContain("Requête invalide");
     expect(invalid).toContain("titre:/(/</textarea>");

@@ -1,6 +1,6 @@
 import type { ProfileFilter, Kind, Profile } from "@/db";
 import { KINDS } from "@/db";
-import { PROFILE_QUALITIES, type FilterPreview as Preview } from "@/catalog";
+import { activeQuery, PROFILE_QUALITIES, type FilterPreview as Preview } from "@/catalog";
 import { Title, Card, Busy, Badge, Empty } from "../ui";
 import { fmt } from "../format";
 import { KIND_ICONS, KIND_TITLES } from "../labels";
@@ -121,7 +121,15 @@ export function ProfilesView({ rows, error }: { rows: ProfileLine[]; error?: str
                       <>
                         <dt class="text-muted-foreground">{KIND_TITLES[k]}</dt>
                         <dd class="min-w-0 break-words font-mono text-xs leading-5">
-                          {filters[k]?.query || <span class="font-sans text-sm text-muted-foreground">tout</span>}
+                          {activeQuery(filters[k]) ||
+                            (filters[k]?.query ? (
+                              <>
+                                <span class="font-sans text-sm text-muted-foreground">tout (filtre désactivé) </span>
+                                <span class="text-muted-foreground line-through">{filters[k]?.query}</span>
+                              </>
+                            ) : (
+                              <span class="font-sans text-sm text-muted-foreground">tout</span>
+                            ))}
                         </dd>
                       </>
                     ))}
@@ -141,20 +149,24 @@ export function ProfilesView({ rows, error }: { rows: ProfileLine[]; error?: str
   );
 }
 
-/** The filter of one kind: its query, saved or being written, its preview and the help of its fields. */
+/**
+ * The filter of one kind: its query, saved or being written, its preview and the help of its fields.
+ * « Désactiver » keeps the query and lets the profile see everything; « Activer » puts it back.
+ */
 function FilterForm({ p, kind, filter, draft }: { p: Profile; kind: Kind; filter?: ProfileFilter; draft?: Draft }) {
   const pid = `preview-${kind}`;
+  const off = Boolean(filter?.query) && !filter?.enabled;
   return (
     <Card
       title={KIND_TITLES[kind]}
       icon={KIND_ICONS[kind]}
-      extra={filter?.query ? undefined : <Badge tone="muted">tout est vu</Badge>}
-      hint="Ce qui correspond est vu par ce profil, le reste lui est caché. Vide : pas de filtre, il voit tout."
+      extra={off ? <Badge tone="warn">désactivé · tout est vu</Badge> : filter?.query ? undefined : <Badge tone="muted">tout est vu</Badge>}
+      hint="Ce qui correspond est vu par ce profil, le reste lui est caché. Vide ou désactivé : pas de filtre, il voit tout."
     >
       <form method="post" action={`/admin/profiles/${p.id}/filters`} class="flex flex-col gap-4">
         <input type="hidden" name="kind" value={kind} />
         <textarea
-          class="textarea font-mono"
+          class={`textarea font-mono${off ? " text-muted-foreground" : ""}`}
           name="query"
           rows={3}
           aria-label={`Filtre ${KIND_TITLES[kind]} de ${p.name}`}
@@ -188,6 +200,12 @@ function FilterForm({ p, kind, filter, draft }: { p: Profile; kind: Kind; filter
             <Icon name="eye" />
             Prévisualiser
           </button>
+          {filter?.query && (
+            <button class="btn" data-variant="outline" name="enabled" value={off ? "1" : "0"}>
+              <Icon name={off ? "play" : "none"} />
+              {off ? "Activer" : "Désactiver"}
+            </button>
+          )}
           <Busy id={`${pid}-busy`} label="Calcul en cours" />
         </div>
         <div id={pid} aria-live="polite"></div>

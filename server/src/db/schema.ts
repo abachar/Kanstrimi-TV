@@ -489,8 +489,9 @@ export const appPlays = pgTable(
 
 /**
  * The filter of a profile for a kind: a query of the filter language (`catalog/query`) saying what
- * this profile sees, judged version by version at the `filters` step. No row, or an empty query:
- * everything. `applied_at` null: saved since the step last judged it, the catalogue does not follow it yet.
+ * this profile sees, judged version by version at the `filters` step. No row, an empty query, or a
+ * filter switched off (`enabled` false, its query kept for later): everything. `applied_at` null: saved
+ * since the step last judged it, the catalogue does not follow it yet.
  */
 export const appProfileFilters = pgTable(
   "app_profile_filters",
@@ -500,6 +501,7 @@ export const appProfileFilters = pgTable(
       .references(() => appProfiles.id, { onDelete: "cascade" }),
     kind: kindEnum("kind").notNull(),
     query: text("query").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     appliedAt: timestamp("applied_at", { withTimezone: true }),
   },

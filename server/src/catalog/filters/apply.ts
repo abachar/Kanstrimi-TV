@@ -1,14 +1,14 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db, KINDS, variants, type Kind } from "@/db";
 import { checkCancelled } from "@/shared";
-import { allFilters, compileFilter, filtersApplied } from "./filters";
+import { activeQuery, allFilters, compileFilter, filtersApplied } from "./filters";
 import { listProfiles, markProfileJudged, profileById } from "../profiles";
 import { refreshVisibility } from "../grouping/group";
 import { withCatalogLock } from "../lock";
 
 /**
  * The `filters` step, after the grouping: each version judged by the filter of each profile, kept
- * (an `app_profile_streams` row) or left out; a profile without a filter keeps everything. Then
+ * (an `app_profile_streams` row) or left out; a profile without a filter, or with its filter switched off, keeps everything. Then
  * `catalog_streams.filtered` says « kept by no profile », and the contents whose versions moved
  * count again only what is left: their aggregates, `visible` (seen by one profile), what each profile
  * sees (`app_profile_titles`, `app_profile_channels`) and the waitlist's arrivals. A filter that no longer compiles leaves
@@ -35,8 +35,9 @@ async function apply(contentIds?: number[], profileId?: number) {
       checkCancelled();
       const filter = filters.get(profile.id)?.[kind];
       let keep: SQL = sql`true`;
-      if (filter?.query) {
-        const where = await compileFilter(filter.query, kind);
+      const query = activeQuery(filter);
+      if (query) {
+        const where = await compileFilter(query, kind);
         if (typeof where === "string") {
           console.warn(`[filtres] filtre ${kind} du profil « ${profile.name} » ignoré : ${where}`);
           continue;

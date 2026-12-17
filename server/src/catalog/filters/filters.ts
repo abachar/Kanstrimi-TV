@@ -7,8 +7,9 @@ import { DEFAULT_LANGUAGE_ORDER } from "../naming";
 /**
  * The filters of a profile: at most one per kind, a query of the filter language saying what the
  * profile sees, as a search says what it shows. Judged version by version at the `filters` step
- * (`apply.ts`): a content left without a version disappears for that profile. No filter, or an empty
- * one: the profile sees everything. Saving one only marks it behind (`applied_at` null) until the step judges it.
+ * (`apply.ts`): a content left without a version disappears for that profile. No filter, an empty
+ * one, or one switched off (its query kept): the profile sees everything. Saving one only marks it
+ * behind (`applied_at` null) until the step judges it.
  */
 
 /** What a filter would keep: versions and contents, out of all of its kind, and the first contents kept and left out. */
@@ -19,7 +20,10 @@ export const PREVIEW_LIMIT = 50;
 
 const f = schema.appProfileFilters;
 
-/** The filters of a profile by kind; a kind without a row, or with an empty query, has no filter. */
+/** The query a filter judges with: its own, or none when it is switched off (or absent): everything is seen. */
+export const activeQuery = (filter?: Pick<ProfileFilter, "query" | "enabled">) => (filter?.enabled ? filter.query : "");
+
+/** The filters of a profile by kind; a kind without a row, with an empty query or switched off has no filter. */
 export async function listFilters(profileId: number): Promise<Partial<Record<Kind, ProfileFilter>>> {
   return Object.fromEntries((await db.select().from(f).where(eq(f.profileId, profileId))).map((row) => [row.kind, row]));
 }
@@ -50,24 +54,28 @@ export async function compileFilter(query: string, kind: Kind): Promise<SQL | st
 
 /**
  * The filter of `kind` for a profile, its query checked first; an empty query means everything is
- * seen. Returns what is wrong with the query, null once saved. The profile follows at the step that
- * applies it (`applied_at` null meanwhile).
+ * seen. `enabled` switches it off or back on, its query kept (left out: as it was). Returns what is
+ * wrong with the query, null once saved. The profile follows at the step that applies it (`applied_at`
+ * null meanwhile); a change that judges the same (a query rewritten while switched off) leaves it as it was.
  */
-export async function saveFilter(profileId: number, kind: Kind, query: string): Promise<string | null> {
+export async function saveFilter(profileId: number, kind: Kind, query: string, enabled?: boolean): Promise<string | null> {
   const q = query.trim();
   const [current] = await db
     .select()
     .from(f)
     .where(and(eq(f.profileId, profileId), eq(f.kind, kind)));
-  if ((current?.query ?? "") === q) return null;
+  const on = enabled ?? current?.enabled ?? true;
+  if ((current?.query ?? "") === q && (current?.enabled ?? true) === on) return null;
   if (q) {
     const where = await compileFilter(q, kind);
     if (typeof where === "string") return where;
   }
+  const same = activeQuery(current) === activeQuery({ query: q, enabled: on });
+  const appliedAt = same ? (current ? current.appliedAt : new Date()) : null;
   await db
     .insert(f)
-    .values({ profileId, kind, query: q, appliedAt: null })
-    .onConflictDoUpdate({ target: [f.profileId, f.kind], set: { query: q, updatedAt: new Date(), appliedAt: null } });
+    .values({ profileId, kind, query: q, enabled: on, appliedAt })
+    .onConflictDoUpdate({ target: [f.profileId, f.kind], set: { query: q, enabled: on, updatedAt: new Date(), appliedAt } });
   return null;
 }
 
@@ -127,7 +135,7 @@ export async function filtersApplied(profileId: number, kinds: Kind[]) {
 /**
  * The languages a profile's filter names for `kind`, in the order written: `xtream.langue:"vf","vo"`
  * reads « VF first, then VO ». Terms negated, or under a negated group, say what is left out, not an
- * order. Without one, the default order. These are the versions the profile plays and their order.
+ * order. Without one (or the filter switched off), the default order. These are the versions the profile plays and their order.
  */
 export function filterLanguages(query: string, fallback: readonly string[] = DEFAULT_LANGUAGE_ORDER): string[] {
   let tree: QueryNode | null;
@@ -157,5 +165,5 @@ export function filterLanguages(query: string, fallback: readonly string[] = DEF
 /** The language order of a profile, for the films and for the series, from its filters. */
 export async function languageOrderOf(profileId: number): Promise<Record<"vod" | "series", string[]>> {
   const filters = await listFilters(profileId);
-  return { vod: filterLanguages(filters.vod?.query ?? ""), series: filterLanguages(filters.series?.query ?? "") };
+  return { vod: filterLanguages(activeQuery(filters.vod)), series: filterLanguages(activeQuery(filters.series)) };
 }

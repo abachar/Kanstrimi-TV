@@ -99,6 +99,26 @@ describe("filters", () => {
     expect(await visible("live")).toEqual(["RAI 1", "TF1"]);
   });
 
+  it("a filter switched off keeps its query and lets everything through; switched back on, it judges again", async () => {
+    await filter("live", 'xtream.marché:"fr"');
+    expect(await visible("live")).toEqual(["TF1"]);
+    expect(await saveFilter(PROFILE, "live", 'xtream.marché:"fr"', false)).toBeNull();
+    expect(await filtersPending(PROFILE)).toBe(true);
+    expect(await queries()).toEqual({ live: 'xtream.marché:"fr"' }); // the query stays
+    await applyFilters();
+    expect(await visible("live")).toEqual(["RAI 1", "TF1"]);
+    // Rewritten while off: it judges the same, nothing to apply; a plain save leaves it off.
+    expect(await saveFilter(PROFILE, "live", 'xtream.marché:"it"')).toBeNull();
+    expect(await filtersPending(PROFILE)).toBe(false);
+    expect((await listFilters(PROFILE)).live).toMatchObject({ query: 'xtream.marché:"it"', enabled: false });
+    expect(await saveFilter(PROFILE, "live", "catalogue.titre:/(/", true)).toContain("colonne"); // still checked
+    expect(await saveFilter(PROFILE, "live", 'xtream.marché:"fr"', true)).toBeNull();
+    expect(await filtersPending(PROFILE)).toBe(true);
+    await applyFilters();
+    expect(await visible("live")).toEqual(["TF1"]);
+    await filter("live", "");
+  });
+
   it("judges version by version: a content keeps the versions that pass, or disappears", async () => {
     await filter("vod", 'xtream.marché:"fr" || catalogue.titre:heat');
     expect(await visible("vod")).toEqual(["Clan of Violence", "Heat", "Matrix"]);

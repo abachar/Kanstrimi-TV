@@ -27,11 +27,16 @@ import { AVATAR_ASSETS, FilterPreview, ProfilesView, ProfileView, type Draft, ty
 /**
  * `/admin/profiles`: the household. A profile's page holds its identity and its filters, one per kind;
  * saving a filter only marks the profile behind, « Appliquer maintenant » judges it alone, a pass of the
- * pipeline judges everyone.
+ * pipeline judges everyone. A filter is switched off and back on without losing its query.
  */
 export const profilesRoutes = new Hono();
 
-const filterSchema = z.object({ kind: z.enum(KINDS as unknown as [Kind, ...Kind[]]), query: z.string().default("") });
+/** `enabled`: the « Désactiver » / « Activer » button of the form; « Enregistrer » sends none and leaves the filter as it was. */
+const filterSchema = z.object({
+  kind: z.enum(KINDS as unknown as [Kind, ...Kind[]]),
+  query: z.string().default(""),
+  enabled: z.enum(["0", "1"]).optional(),
+});
 
 /** `data:image/…;base64,…` from the crop (`assets/avatar.js`) → a square WebP; null when the field is empty. */
 async function avatarOf(fields: Record<string, string>): Promise<Buffer | null> {
@@ -134,11 +139,12 @@ profilesRoutes.post(
   async (c) => {
     const p = await profileById(intParam(c, "id"));
     if (!p) return c.notFound();
-    const { kind, query } = c.req.valid("form");
-    const error = await saveFilter(p.id, kind, query);
+    const { kind, query, enabled } = c.req.valid("form");
+    const error = await saveFilter(p.id, kind, query, enabled === undefined ? undefined : enabled === "1");
     // Refused: the page again, the query as typed, the mistake under it.
     if (error) return profilePage(c, p, { draft: { kind, query, error: `Requête invalide : ${error}` } });
-    return back(c, `/admin/profiles/${p.id}`, { ok: "Filtre enregistré — à appliquer maintenant ou par un passage du traitement" });
+    const done = enabled === undefined ? "enregistré" : enabled === "1" ? "activé" : "désactivé";
+    return back(c, `/admin/profiles/${p.id}`, { ok: `Filtre ${done} — à appliquer maintenant ou par un passage du traitement` });
   },
 );
 
