@@ -12,13 +12,16 @@ import {
   epgSourceById,
   iptvChannelById,
   itemById,
+  keptBy,
   listProfiles,
   offsetOf,
   offsetRules,
   parseSourceGuideId,
   profileById,
   variantsOfContent,
+  visibilityOverrides,
 } from "@/catalog";
+import type { ProfileVisibility } from "../catalog/visibility";
 import { epgIdsOf, favoriteSet, getProgress, type Progress } from "@/player";
 
 /** One provider entry of a content: the row, its category, the TMDB sheet it matched, its iptv-org channel (live). */
@@ -29,6 +32,8 @@ export type VariantDetail = {
   category: Category | null;
   tmdb: TmdbDetails | null;
   iptv: IptvorgChannel | null;
+  /** Profile by profile: what the admin chose by hand, and whether the profile keeps it. */
+  visibility: ProfileVisibility[];
 };
 
 /** A programme of a channel's guide. */
@@ -131,11 +136,14 @@ async function guideOf(c: Content, items: Variant[]): Promise<ChannelGuide | nul
   return { variants, fallback, shown, programmes };
 }
 
-async function variantDetails(items: Variant[], tmdbLang: string): Promise<VariantDetail[]> {
+async function variantDetails(items: Variant[], tmdbLang: string, profiles: Profile[]): Promise<VariantDetail[]> {
   if (!items.length) return [];
-  const [cats, accounts] = await Promise.all([
+  const ids = items.map((it) => it.id);
+  const [cats, accounts, overrides, kept] = await Promise.all([
     db.select().from(schema.xtreamCategories).where(eq(schema.xtreamCategories.kind, items[0].kind)),
     accountsById(),
+    visibilityOverrides(ids),
+    keptBy(ids),
   ]);
   const catOf = new Map(cats.map((c) => [`${c.accountId}:${c.xtreamId}`, c]));
   return Promise.all(
@@ -145,6 +153,14 @@ async function variantDetails(items: Variant[], tmdbLang: string): Promise<Varia
       category: item.categoryXtreamId ? (catOf.get(`${item.accountId}:${item.categoryXtreamId}`) ?? null) : null,
       tmdb: item.tmdbId && item.kind !== "live" ? await getCachedDetails(tmdbMediaType(item.kind), item.tmdbId, tmdbLang) : null,
       iptv: item.kind === "live" ? await iptvChannelById(item.iptvId) : null,
+      visibility: profiles.map((profile): ProfileVisibility => {
+        const byHand = overrides.get(item.id)?.get(profile.id);
+        return {
+          profile,
+          choice: byHand === undefined ? "auto" : byHand ? "visible" : "hidden",
+          kept: kept.get(item.id)?.has(profile.id) ?? false,
+        };
+      }),
     })),
   );
 }
@@ -186,13 +202,12 @@ export async function contentDetail(id: number, profile: Profile): Promise<Conte
   const content = await contentById(id);
   if (!content) return null;
   const tmdbLang = (await getSettings()).tmdb_language;
-  const items = await variantsOfContent(content.id);
-  const [variants, guide, favorites, watched, profiles, channel] = await Promise.all([
-    variantDetails(items, tmdbLang),
+  const [items, profiles] = await Promise.all([variantsOfContent(content.id), listProfiles()]);
+  const [variants, guide, favorites, watched, channel] = await Promise.all([
+    variantDetails(items, tmdbLang, profiles),
     guideOf(content, items),
     favoriteSet(profile.id),
     watchedOf(profile.id, content),
-    listProfiles(),
     content.kind === "live" ? contentChannel(content.id) : null,
   ]);
   return { content, variants, tmdbLang, guide, profile, profiles, favorite: favorites.has(content.key), channel, ...watched };
@@ -203,14 +218,15 @@ export async function orphanDetail(itemId: number, profile: Profile): Promise<Co
   const item = await itemById(itemId);
   if (!item) return null;
   const tmdbLang = (await getSettings()).tmdb_language;
+  const profiles = await listProfiles();
   return {
     content: null,
-    variants: await variantDetails([item], tmdbLang),
+    variants: await variantDetails([item], tmdbLang, profiles),
     tmdbLang,
     guide: null,
     channel: null,
     profile,
-    profiles: await listProfiles(),
+    profiles,
     favorite: false,
     watched: null,
     episodes: [],

@@ -1,6 +1,17 @@
 import { Hono } from "hono";
-import { assignManual, defaultProfile, itemById, liveChannels, searchCandidates, setItemHiddenManual } from "@/catalog";
-import { page, form, checked, intField, intParam } from "../http";
+import {
+  assignManual,
+  defaultProfile,
+  isTaskRunning,
+  itemById,
+  listProfiles,
+  liveChannels,
+  searchCandidates,
+  setVisibilityOverride,
+  VISIBILITY_CHOICES,
+  type VisibilityChoice,
+} from "@/catalog";
+import { page, form, intField, intParam } from "../http";
 import { InlineResult } from "../ui";
 import { describeError } from "@/shared";
 import { KIND_TITLES } from "../labels";
@@ -112,11 +123,18 @@ catalogRoutes.get("/shelf", async (c) => {
 });
 
 /**
- * A variant's switch, on its content's page. It says "Visible", the column stores `hidden`:
- * invert on the way in, then reload the page, whose content follows.
+ * A variant's visibility for a profile (`profile`: its id, or `all` for every one), on its content's
+ * page: `auto` its filter decides, `visible` or `hidden` by hand. The content is judged again before the
+ * page reloads, unless a pipeline run holds the catalogue: the verdict then follows it.
  */
-catalogRoutes.post("/item/:id/visible", async (c) => {
-  await setItemHiddenManual(intParam(c, "id"), !(await checked(c, "visible")));
+catalogRoutes.post("/item/:id/visibility", async (c) => {
+  const f = await form(c);
+  const choice = f.choice as VisibilityChoice;
+  if (!VISIBILITY_CHOICES.includes(choice)) return c.body(null, 400);
+  const profiles = (await listProfiles()).map((p) => p.id);
+  const profileIds = f.profile === "all" ? profiles : profiles.filter((id) => String(id) === f.profile);
+  if (!profileIds.length) return c.notFound();
+  if (!(await setVisibilityOverride(intParam(c, "id"), profileIds, choice, { wait: !isTaskRunning("pipeline") }))) return c.notFound();
   c.header("HX-Refresh", "true");
   return c.body(null, 204);
 });

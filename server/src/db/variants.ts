@@ -8,7 +8,7 @@ import { client, db, schema } from "./client";
  *
  * `id` is the stream's (ours, stable), `upstreamId` the one its provider gives it. `nameAdult`, `nameTheme`
  * and `nameCountry` are what its name says; `adult` and `theme` are derived: adult by its name or by its
- * channel, its channel's theme before the name's. `hidden`: by hand; `filtered`: kept by no profile's filter.
+ * channel, its channel's theme before the name's. `filtered`: kept by no profile, neither by its filter nor by hand.
  *
  * In SQL the columns bear their table's names, but for the three a stream and its variant both have
  * (`name_adult`, `name_theme`, `name_country` are the stream's) and the two derived ones
@@ -56,7 +56,6 @@ const variantQuery = db
     nameAdult: sql<boolean>`${s.adult}`.as("name_adult"),
     nameTheme: sql<string | null>`${s.theme}`.as("name_theme"),
     nameCountry: sql<string | null>`${s.country}`.as("name_country"),
-    hidden: v.hidden,
     filtered: v.filtered,
     // What its title (a movie, a series) or its channel (live) says of it: the identification is theirs, read here for each stream.
     tmdbId: t.tmdbId,

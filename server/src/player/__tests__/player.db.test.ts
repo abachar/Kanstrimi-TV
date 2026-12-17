@@ -17,6 +17,7 @@ import {
   seedTmdb,
   seedProgrammes,
   groupAndFilter,
+  hideForAll,
   contentOfKey,
 } from "@/test/db";
 
@@ -505,7 +506,15 @@ describe("GET /movies and /series", () => {
     const heat = eq(schema.catalogTitles.key, "tmdb:movie:949"); // the only movie of « Crime »
     const [{ id: heatId }] = await db.select({ id: schema.catalogTitles.id }).from(schema.catalogTitles).where(heat);
     expect(await rowIds()).toContain("crime");
-    const shown = (hidden: boolean) => db.update(schema.catalogStreams).set({ hidden }).where(eq(schema.catalogStreams.titleId, heatId));
+    const streams = await db
+      .select({ id: schema.catalogStreams.xtreamId })
+      .from(schema.catalogStreams)
+      .where(eq(schema.catalogStreams.titleId, heatId));
+    const shown = (hidden: boolean) =>
+      hideForAll(
+        streams.map((s) => s.id),
+        hidden,
+      );
     try {
       // Hidden behind the pipeline's back: the genre list is not read again.
       await db.update(schema.catalogTitles).set({ visible: false }).where(heat);

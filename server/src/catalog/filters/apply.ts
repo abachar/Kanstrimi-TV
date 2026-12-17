@@ -8,11 +8,12 @@ import { withCatalogLock } from "../lock";
 
 /**
  * The `filters` step, after the grouping: each version judged by the filter of each profile, kept
- * (an `app_profile_streams` row) or left out; a profile without a filter, or with its filter switched off, keeps everything. Then
+ * (an `app_profile_streams` row) or left out; a profile without a filter, or with its filter switched off, keeps everything.
+ * A choice by hand for a profile (`app_profile_stream_overrides`: shown, or hidden) outranks its filter. Then
  * `catalog_streams.filtered` says « kept by no profile », and the contents whose versions moved
  * count again only what is left: their aggregates, `visible` (seen by one profile), what each profile
  * sees (`app_profile_titles`, `app_profile_channels`) and the waitlist's arrivals. A filter that no longer compiles leaves
- * its kind as it was for that profile, said in the log. `contentIds`: only the versions of those (a
+ * its kind as it was for that profile but for the choices by hand, said in the log. `contentIds`: only the versions of those (a
  * manual regroup); `profileId`: only that profile (« Appliquer maintenant », a profile just created).
  */
 export function applyFilters(opts: { contentIds?: number[]; profileId?: number } = {}) {
@@ -34,16 +35,21 @@ async function apply(contentIds?: number[], profileId?: number) {
     for (const kind of KINDS as readonly Kind[]) {
       checkCancelled();
       const filter = filters.get(profile.id)?.[kind];
-      let keep: SQL = sql`true`;
+      let byFilter: SQL = sql`true`;
+      let compiled = true;
       const query = activeQuery(filter);
       if (query) {
         const where = await compileFilter(query, kind);
         if (typeof where === "string") {
           console.warn(`[filtres] filtre ${kind} du profil « ${profile.name} » ignoré : ${where}`);
-          continue;
-        }
-        keep = sql`coalesce(${where}, false)`;
+          compiled = false;
+          // As it was: what the profile keeps today.
+          byFilter = sql`exists (select 1 from app_profile_streams kept where kept.xtream_id = variants.id and kept.profile_id = ${profile.id})`;
+        } else byFilter = sql`coalesce(${where}, false)`;
       }
+      // By hand first, the filter otherwise.
+      const keep = sql`coalesce((select o.visible from app_profile_stream_overrides o
+        where o.xtream_id = variants.id and o.profile_id = ${profile.id}), ${byFilter})`;
       collect(
         await db.execute<{ content_id: number | null }>(sql`
           delete from app_profile_streams using ${variants}
@@ -59,7 +65,7 @@ async function apply(contentIds?: number[], profileId?: number) {
           on conflict do nothing
           returning (select coalesce(cs.title_id, cs.channel_id) from catalog_streams cs where cs.xtream_id = app_profile_streams.xtream_id) as content_id`),
       );
-      if (filter) judged.push(kind);
+      if (filter && compiled) judged.push(kind);
     }
     if (!contentIds) {
       await filtersApplied(profile.id, judged);
@@ -67,7 +73,7 @@ async function apply(contentIds?: number[], profileId?: number) {
     }
   }
   checkCancelled();
-  // Left out by every profile: the union the rest of the catalogue (aggregates, EPG, search) reads.
+  // Kept by no profile: the union the rest of the catalogue (aggregates, EPG, search) reads.
   const hidden = sql`not exists (select 1 from app_profile_streams vp where vp.xtream_id = catalog_streams.xtream_id)`;
   collect(
     await db.execute<{ content_id: number | null }>(sql`

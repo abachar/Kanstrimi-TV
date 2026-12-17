@@ -2,9 +2,10 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db, schema, variants as vr } from "@/db";
 import { PROFILE, resetDb, closeDb, seedCategories, seedItems, seedTmdb, groupAndFilter, ofStreams, contentOfKey } from "@/test/db";
-import { runNaming, refreshVisibility, groupingCounts } from "../group";
+import { runNaming, groupingCounts } from "../group";
 import { inArray } from "drizzle-orm";
 import { mergeVariantInto, splitVariant } from "../manual";
+import { setVisibilityOverride } from "../../filters/overrides";
 
 const content = async (key: string) => await contentOfKey(key);
 const variants = (contentId: number) => db.select().from(vr).where(eq(vr.contentId, contentId)).orderBy(vr.id);
@@ -290,10 +291,10 @@ describe("runGrouping", () => {
     const vod = async () => (await groupingCounts()).find((r) => r.kind === "vod")!;
     const before = await vod();
     const rest = ofStreams(inArray(schema.xtreamStreams.upstreamId, ["2", "3", "4"]));
-    await db.update(schema.catalogStreams).set({ hidden: true }).where(rest);
+    await db.update(schema.catalogStreams).set({ filtered: true }).where(rest);
     // Spider-Man keeps one visible variant: still a content, no longer « several variants ».
     expect(await vod()).toMatchObject({ visible: before.visible, multi: before.multi - 1 });
-    await db.update(schema.catalogStreams).set({ hidden: false }).where(rest);
+    await db.update(schema.catalogStreams).set({ filtered: false }).where(rest);
     expect(await vod()).toEqual(before);
   });
 
@@ -316,13 +317,31 @@ describe("runGrouping", () => {
     expect(split.title).toBe("Spider-Man");
   });
 
-  it("follows the admin visibility switches", async () => {
+  it("follows the admin's choices by hand: hidden from a profile, shown whatever its filter says, left to the filter again", async () => {
+    const [dune] = await db.select().from(vr).where(eq(vr.upstreamId, "7"));
+    const visible = async () => (await content("fallback:movie:dune:-")).visible;
+    expect(await visible()).toBe(false); // seeded hidden by hand
+    await setVisibilityOverride(dune.id, [PROFILE], "auto", { wait: true });
+    expect(await visible()).toBe(true);
+    // A filter that leaves it out, then « visible » by hand above it.
     await db
-      .update(schema.catalogStreams)
-      .set({ hidden: false })
-      .where(ofStreams(eq(schema.xtreamStreams.upstreamId, "7")));
-    await refreshVisibility();
-    expect((await content("fallback:movie:dune:-")).visible).toBe(true);
+      .insert(schema.appProfileFilters)
+      .values({ profileId: PROFILE, kind: "vod", query: "catalogue.titre:spider" })
+      .onConflictDoUpdate({
+        target: [schema.appProfileFilters.profileId, schema.appProfileFilters.kind],
+        set: { query: "catalogue.titre:spider" },
+      });
+    await groupAndFilter();
+    expect(await visible()).toBe(false);
+    await setVisibilityOverride(dune.id, [PROFILE], "visible", { wait: true });
+    expect(await visible()).toBe(true);
+    await groupAndFilter(); // a full pass keeps the choice
+    expect(await visible()).toBe(true);
+    await setVisibilityOverride(dune.id, [PROFILE], "auto", { wait: true });
+    expect(await visible()).toBe(false);
+    await db.delete(schema.appProfileFilters);
+    await groupAndFilter();
+    expect(await visible()).toBe(true);
   });
 
   it("removes a content whose last variant disappeared", async () => {

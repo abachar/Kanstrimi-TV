@@ -33,8 +33,7 @@ export type StreamRow = {
   known: boolean;
   how: string | null;
   manual: boolean;
-  hidden: boolean;
-  /** true: left out by every profile's filter; false: kept by one at least; null: not judged yet. */
+  /** true: kept by no profile, by its filter or by hand; false: kept by one at least; null: not judged yet. */
   filtered: boolean | null;
 };
 
@@ -68,7 +67,6 @@ export async function searchStreams(
         known: sql<boolean>`(${of("tmdb_id")} is not null or ${of("channel_name")} is not null)`,
         how: v.how,
         manual: v.manual,
-        hidden: v.hidden,
         filtered: v.filtered,
       })
       .from(v)

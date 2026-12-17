@@ -75,11 +75,11 @@ partie d'une étape ; il peut être arrêté depuis l'admin. La fin de chaque pa
 
 Le préfixe dit la portée : `xtream_` (ce que les fournisseurs envoient : `xtream_accounts`, les comptes, un par fournisseur, dans l'ordre de préférence, ses flux et ses catégories, `account_id` sur chaque ligne), `cache_` (les copies des sources externes, toutes reconstructibles : TMDB, iptv-org, SkipDB, TheIntroDB, IntroDB, fiches Xtream, guide des programmes),
 `catalog_` (ce que construit le pipeline, plus les corrections de l'admin sur les variantes, les épisodes construits à l'ouverture d'une fiche et les studios ; `catalog_channel_guides` = les guides liés à la main à une chaîne), `app_` (les personnes du foyer, `app_profiles` avec leurs réglages de lecture, leurs filtres, et ce que l'app enregistre pour chacune : favoris,
-progression, lectures (`app_plays`), variantes choisies (`app_profile_variants`), temps regardé du direct, liste d'attente ; les flux que son filtre garde, `app_profile_streams`, les titres et les chaînes qu'elle voit, `app_profile_titles` et `app_profile_channels` ; les appareils, leurs alertes), `settings` et `settings_` (les réglages du serveur, les sources et décalages EPG), `task_` (journal).
+progression, lectures (`app_plays`), variantes choisies (`app_profile_variants`), temps regardé du direct, liste d'attente ; les flux qu'elle garde, `app_profile_streams` (par son filtre, ou par un choix à la main, `app_profile_stream_overrides`), les titres et les chaînes qu'elle voit, `app_profile_titles` et `app_profile_channels` ; les appareils, leurs alertes), `settings` et `settings_` (les réglages du serveur, les sources et décalages EPG), `task_` (journal).
 Un flux (`xtream_streams`) est une entrée d'un fournisseur, unique par (`account_id`, `kind`, `upstream_id`) : deux fournisseurs
 réutilisent les mêmes numéros. Il porte ce que le fournisseur envoie, ce qu'on lit dans son nom, relisible à tout moment sans réseau, et ce qu'un lecteur y a mesuré (`measured_*`) ;
 les lignes séparatrices y restent (`separator`), elles nomment les sections. Sa ligne dans `catalog_streams` (une par flux, sous son id : `xtream_id`) porte ce que le
-catalogue en décide : le titre ou la chaîne auquel il est attaché, comment (`how`) et si c'est à la main (`manual`), masqué à la main (`hidden`), écarté par les filtres (`filtered`). Le code lit les deux ensemble par `variants` (`db/variants.ts`)
+catalogue en décide : le titre ou la chaîne auquel il est attaché, comment (`how`) et si c'est à la main (`manual`), gardé par aucun profil (`filtered`). Le code lit les deux ensemble par `variants` (`db/variants.ts`)
 et écrit dans la table qui possède la colonne. Au-dessus, les contenus : un titre (`catalog_titles`, un film ou une série) ou une chaîne (`catalog_channels`), chacun avec sa `key`, la seule identité exposée à l'app ; leurs identifiants sortent de la même séquence, un id de contenu désigne une seule ligne. Une variante nomme le sien par `title_id` ou `channel_id`. Le code les lit sous une même forme (`titleContent`, `channelContent`, `db/contents.ts`). Un titre présent chez
 plusieurs fournisseurs est un contenu qui porte une variante par flux, le fournisseur préféré d'abord à qualité égale.
 Une chaîne est sa chaîne de référence dans son marché (`live:<marché>-<nom de référence>`), quel que soit le nom que
@@ -161,13 +161,16 @@ par son index.
   pour le direct, `xtream.langue:"vf","vo","ar" && xtream.marché:"fr","ar","en"` pour les films. Ils s'appliquent à l'étape `filters` ;
   enregistrer un filtre ne l'applique pas (`applied_at` null : bandeau) ; un profil créé ne voit rien tant que l'étape ne l'a pas
   jugé. Un regroupement manuel (séparer, fusionner, associer TMDB ou iptv-org) fait juger aussitôt ce qu'il touche.
+  Au-dessus du filtre, un choix à la main par profil et par variante (`app_profile_stream_overrides`, sur la fiche du
+  contenu) : « Visible », le profil la voit quoi que dise son filtre ; « Masquée », jamais ; « Auto » (pas de ligne), le
+  filtre décide. L'étape `filters` le lit avant le filtre, et un choix fait juger aussitôt sa fiche.
   Un profil d'enfant se fait par le filtre : `catalogue.genre:"animation" && catalogue.classification:"TP","U","G" && xtream.langue:"vf"`
   (la classification TMDB manque sur la moitié des films : `|| catalogue.classification:aucun` les garde), `catalogue.thème:"jeunesse"` au Direct.
   Les langues que le filtre Films ou Séries nomme (`xtream.langue:"vf","vo"`), dans l'ordre écrit, sont l'ordre des variantes
   servies au profil et donc son ordre de lecture (`filterLanguages`, `ctx.languageOrder`) ; sans langue nommée, VF, VOSTFR, VO.
 - **Écran Flux de l'admin** (`admin/streams/`) : ce que les fournisseurs envoient, en liste plate par type (Direct,
   Films, Séries), chaque flux avec son fournisseur, sa catégorie, ce qu'on lit dans son nom, la fiche où il est rangé,
-  comment il y est venu et ce que l'app en fait (gardé, écarté, masqué). Sa recherche est le langage de filtre vu du
+  comment il y est venu et ce que l'app en fait (gardé, écarté). Sa recherche est le langage de filtre vu du
   flux : ses mots sans préfixe (`langue:"vostfr"`, `catégorie:nfl`, `fournisseur:backup`, `ia:oui`, `manuel:oui`, `mesuré:oui`, `tmdb:oui` quand le fournisseur donne un identifiant TMDB : `tmdb:oui && catalogue.tmdb:non` montre ceux restés sans fiche), le
   texte libre lu dans le nom du fournisseur, ceux de la fiche sous `catalogue.` (`catalogue.tmdb:non`,
   `catalogue.thème:"non reconnus"`). Sur la ligne : ranger le flux sous une autre fiche (recherche, puis un clic), le
@@ -175,14 +178,14 @@ par son index.
 - **Écrans Live, Films, Séries de l'admin** : ce que l'app affiche, par les fonctions mêmes de `/player` : ses rangées
   repliées, chacune dépliée en tableau de tous ses titres (studios et sagas sur deux niveaux) ; la recherche porte sur les
   contenus. Tout mène à la fiche d'un contenu (`/admin/content/:id`), ses variantes dépliables avec leurs données Xtream,
-  leur interrupteur de visibilité et les corrections (TMDB, iptv-org, séparer, fusionner), et des boutons, pour le profil
+  leur visibilité profil par profil (Auto, Visible, Masquée, et « Tous les profils ») et les corrections (TMDB, iptv-org, séparer, fusionner), et des boutons, pour le profil
   choisi : « Ma liste », et pour un film ou une série « Marquer comme vu » / « Retirer de mes vus » (la série entière, ou un épisode dans sa liste) ; `/admin/item/:id` y redirige
   (une variante pas encore groupée s'y montre seule). Plus d'écran pour masquer une catégorie : celles masquées à la main
   le restent. La fiche d'une chaîne montre aussi son rapprochement EPG (les
   identifiants que chaque variante essaie, dans l'ordre de l'app, et la source de secours) et tous ses programmes en base.
   Un fil d'Ariane dans l'en-tête place chaque page sous son entrée du menu (`page(…, { under })` pour une page de détail).
-- **Visibilité** : un seul jeu de prédicats (`db/visibility.ts`). Une variante est visible si un filtre la garde et que ni
-  la main, ni sa catégorie ne la masquent ; un contenu est visible si une de ses variantes l'est. Les agrégats (tris, dates, badges, compteurs)
+- **Visibilité** : un seul jeu de prédicats (`db/visibility.ts`). Une variante est visible si un profil la garde (son filtre, ou
+  un choix à la main qui passe avant), que sa catégorie n'est pas masquée et que son fournisseur est activé ; un contenu est visible si une de ses variantes l'est. Les agrégats (tris, dates, badges, compteurs)
   se calculent sur ces variantes-là : ceux du foyer, pas d'un profil. Côté app, `player/contents.ts` y ajoute le profil du
   contexte (`ctx.profile`, ses tables de verdict) et le réglage adulte : `visibleContent` pour les contenus, `servedVariant` pour
   les variantes (un contenu mixte reste servi, sans ses variantes adultes).

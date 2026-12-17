@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { setItemHiddenManual } from "@/catalog";
+import { setVisibilityOverride } from "@/catalog";
 import { PROFILE, resetDb, closeDb, seedCategories, seedItems, seedTmdb, groupAndFilter } from "@/test/db";
 import { setSecretsForTests } from "@/config";
 import { runNaming } from "../grouping/group";
@@ -146,8 +146,8 @@ describe("« Liste d'attente »", () => {
     const heard: WaitlistArrival[][] = [];
     onWaitlistAvailable((a) => heard.push(a));
     expect((await groupAndFilter()).waitlist_available).toBe(0);
-    // The switch recomputes its content in the background: the arrival is flagged there, before any `group`.
-    await setItemHiddenManual(duneId, false);
+    // A choice by hand judges its content again in the background: the arrival is flagged there, before any `group`.
+    await setVisibilityOverride(duneId, [PROFILE], "auto");
     await withCatalogLock(async () => {});
     expect((await groupAndFilter()).waitlist_available).toBe(0);
     const { availableAt } = await entry("tmdb:movie:1100");
@@ -159,9 +159,9 @@ describe("« Liste d'attente »", () => {
       ["tmdb:movie:1200", "waiting"],
     ]);
     // Hidden again then back: still the first arrival.
-    await setItemHiddenManual(duneId, true);
+    await setVisibilityOverride(duneId, [PROFILE], "hidden");
     await groupAndFilter();
-    await setItemHiddenManual(duneId, false);
+    await setVisibilityOverride(duneId, [PROFILE], "auto");
     expect((await groupAndFilter()).waitlist_available).toBe(0);
     expect((await entry("tmdb:movie:1100")).availableAt).toEqual(availableAt);
     expect(heard).toHaveLength(1);

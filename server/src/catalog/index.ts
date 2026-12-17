@@ -1,5 +1,4 @@
 export { refreshCardOnOpen } from "./cards";
-export { setItemHiddenManual } from "./hiding";
 export { trendingContents } from "./trending";
 export { ensureEpisodes, seasonsOf, UpstreamUnavailable } from "./episodes";
 export { contentsGeneration, groupingCounts, runGrouping, runNaming } from "./grouping/group";
@@ -138,6 +137,7 @@ export {
   updateProfileSettings,
 } from "./profiles";
 export { applyFilters } from "./filters/apply";
+export { keptBy, setVisibilityOverride, visibilityOverrides, VISIBILITY_CHOICES, type VisibilityChoice } from "./filters/overrides";
 export {
   addToWaitlist,
   availableWaitlistKeys,

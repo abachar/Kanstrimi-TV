@@ -369,21 +369,28 @@ describe("admin", () => {
       return c;
     };
     expect(await contentOf()).toMatchObject({ visible: true, sourceCount: 2 });
-    // The variant's switch, on its content's page: the page reloads, the content follows without a `group` run.
+    // The variant's visibility, on its content's page: the page reloads, the content follows without a `group` run.
     const categoriesHidden = async () =>
       (await db.select().from(schema.xtreamCategories))
         .map((c) => [`${c.kind}:${c.xtreamId}`, c.hidden] as const)
         .sort((x, y) => x[0].localeCompare(y[0]));
     const before = await categoriesHidden();
-    const hide = await post(`/admin/catalog/item/${matrixId}/visible`, {});
+    const choose = (profile: string, choice: string) => post(`/admin/catalog/item/${matrixId}/visibility`, { profile, choice });
+    const hide = await choose(String(PROFILE), "hidden");
     expect(hide.status).toBe(204);
     expect(hide.headers.get("hx-refresh")).toBe("true");
-    expect((await itemById(matrixId))?.hidden).toBe(true);
+    expect((await itemById(matrixId))?.filtered).toBe(true);
     expect(await contentOf()).toMatchObject({ visible: true, sourceCount: 1 }); // the VOST stays
     expect(await categoriesHidden()).toEqual(before); // never a category with the same id
-    await post(`/admin/catalog/item/${matrixId}/visible`, { visible: "on" });
-    expect((await itemById(matrixId))?.hidden).toBe(false);
+    const hiddenPage = await html(`/admin/content/${(await itemById(matrixId))!.contentId}`);
+    expect(hiddenPage).toContain("masquée, à la main");
+    expect(hiddenPage).toContain("À la main");
+    await choose("all", "auto");
+    expect((await itemById(matrixId))?.filtered).toBe(false);
     expect(await contentOf()).toMatchObject({ visible: true, sourceCount: 2 });
+    expect((await choose("all", "partout")).status).toBe(400);
+    expect((await choose("999", "hidden")).status).toBe(404);
+    expect((await post("/admin/catalog/item/999999/visibility", { profile: "all", choice: "hidden" })).status).toBe(404);
     expect((await post("/admin/catalog/category/1/visible", {})).status).toBe(404); // no screen hides a category any more
   });
 
@@ -702,7 +709,8 @@ describe("admin", () => {
       const matrix = (await itemById(matrixId))!.contentId!;
       const sheet = await html(`/admin/content/${matrix}`);
       expect(sheet).toContain("Visible dans l&#39;app");
-      expect(sheet).toContain("écartée par les filtres");
+      expect(sheet).toContain("Hakim : écartée par son filtre");
+      expect(sheet).toContain("Hakim : gardée par son filtre");
       expect(flash(await save('xtream.langue:"it"'))).toContain("Filtre enregistré");
       expect(await runAll("manual", "filters")).toBe(true);
       expect(await html(`/admin/content/${matrix}`)).toContain("Aucune variante servie : 2 variantes écartées par les filtres");

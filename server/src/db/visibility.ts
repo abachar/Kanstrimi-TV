@@ -7,7 +7,7 @@ import { variants, type Variant } from "./variants";
  * The predicates below are about `variants` (`db/variants.ts`): the query they go in reads its versions `from ${variants}`.
  *
  * An item sitting in a category hidden by hand is hidden too, without touching its own columns:
- * the category switch stays reversible and never overwrites a per-item choice. Written as `exists`
+ * hiding a category stays reversible and never overwrites a per-item choice. Written as `exists`
  * on purpose: an item whose category is missing upstream stays visible rather than silently disappearing.
  */
 export const inHiddenCategory: SQL = sql`exists (
@@ -20,16 +20,11 @@ export const inDisabledAccount: SQL = sql`exists (
   select 1 from ${schema.xtreamAccounts} a where a.id = ${variants.accountId} and not a.enabled)`;
 
 /**
- * Served to the players: kept by the filter of its kind (null = not judged yet: not served), hidden
- * neither by hand nor through its category, its provider enabled. A content is visible when one of its versions is.
+ * Served to the players: kept by one profile at least, by its filter or by hand (null = not judged yet:
+ * not served), its category not hidden, its provider enabled. A content is visible when one of its versions is.
  */
-export const visibleItem: SQL = and(
-  sql`${variants.filtered} is false`,
-  eq(variants.hidden, false),
-  sql`not ${inHiddenCategory}`,
-  sql`not ${inDisabledAccount}`,
-)!;
-export const hiddenItem: SQL = or(sql`${variants.filtered} is not false`, eq(variants.hidden, true), inHiddenCategory, inDisabledAccount)!;
+export const visibleItem: SQL = and(sql`${variants.filtered} is false`, sql`not ${inHiddenCategory}`, sql`not ${inDisabledAccount}`)!;
+export const hiddenItem: SQL = or(sql`${variants.filtered} is not false`, inHiddenCategory, inDisabledAccount)!;
 export const visibleCategory: SQL = eq(schema.xtreamCategories.hidden, false);
 
 /** The same rule as `inHiddenCategory`, on a row already loaded. */
@@ -38,6 +33,6 @@ export function isCategoryHidden(c: Pick<Category, "hidden"> | null | undefined)
 }
 
 /** The same rule as `hiddenItem`, on rows already loaded; the category may be unknown. */
-export function isItemHidden(it: Pick<Variant, "filtered" | "hidden">, category?: Pick<Category, "hidden"> | null): boolean {
-  return it.filtered !== false || it.hidden || isCategoryHidden(category);
+export function isItemHidden(it: Pick<Variant, "filtered">, category?: Pick<Category, "hidden"> | null): boolean {
+  return it.filtered !== false || isCategoryHidden(category);
 }

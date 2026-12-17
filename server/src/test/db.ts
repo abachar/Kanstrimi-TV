@@ -10,7 +10,7 @@ export const contentOfKey = async (key: string) => (await contentsByKey([key]))[
 /** Empty every catalogue table between test files, then seed the default profile and the provider account. */
 export async function resetDb() {
   await db.execute(
-    sql`truncate table xtream_accounts, xtream_streams, xtream_categories, catalog_streams, catalog_titles, catalog_channels, catalog_episodes, catalog_episode_sources, cache_tmdb, cache_xtream_info, app_profiles, app_profile_filters, app_profile_streams, app_profile_titles, app_profile_channels, task_steps, task_runs, cache_iptvorg_channels, settings, app_watch_progress, app_live_watch, app_favorites, app_profile_variants, app_plays, app_devices, cache_epg_programmes, settings_epg_offsets, settings_epg_sources, cache_epg_source_channels, catalog_channel_guides, catalog_studios, app_waitlist, cache_tmdb_trending, cache_tmdb_recommendations, cache_tmdb_extras, cache_skipdb_segments, cache_theintrodb, cache_introdb restart identity cascade`,
+    sql`truncate table xtream_accounts, xtream_streams, xtream_categories, catalog_streams, catalog_titles, catalog_channels, catalog_episodes, catalog_episode_sources, cache_tmdb, cache_xtream_info, app_profiles, app_profile_filters, app_profile_streams, app_profile_stream_overrides, app_profile_titles, app_profile_channels, task_steps, task_runs, cache_iptvorg_channels, settings, app_watch_progress, app_live_watch, app_favorites, app_profile_variants, app_plays, app_devices, cache_epg_programmes, settings_epg_offsets, settings_epg_sources, cache_epg_source_channels, catalog_channel_guides, catalog_studios, app_waitlist, cache_tmdb_trending, cache_tmdb_recommendations, cache_tmdb_extras, cache_skipdb_segments, cache_theintrodb, cache_introdb restart identity cascade`,
   );
   await db.insert(schema.appProfiles).values({ name: "Hakim", isDefault: true, judgedAt: new Date() }); // the restarted identity gives it PROFILE
   await db
@@ -99,6 +99,7 @@ export type ItemSeed = {
   cat?: string;
   tmdbId?: number;
   matchStatus?: "pending" | "matched" | "unmatched" | "manual" | "skipped";
+  /** Hidden by hand from every profile there is when it is seeded. */
   hidden?: boolean;
   raw?: Partial<XStream>;
   addedAt?: Date;
@@ -120,6 +121,21 @@ export async function seedCategories(
       raw: {},
     })),
   );
+}
+
+/**
+ * Hides these streams by hand from every profile (`app_profile_stream_overrides`), or leaves them to the
+ * filters again. The `filters` step reads it: `groupAndFilter()`, or `applyFilters()`, makes it so.
+ */
+export async function hideForAll(streamIds: number[], hidden: boolean) {
+  if (!streamIds.length) return;
+  const o = schema.appProfileStreamOverrides;
+  if (!hidden) return void (await db.delete(o).where(inArray(o.xtreamId, streamIds)));
+  const profiles = await db.select({ id: schema.appProfiles.id }).from(schema.appProfiles);
+  await db
+    .insert(o)
+    .values(streamIds.flatMap((xtreamId) => profiles.map((p) => ({ xtreamId, profileId: p.id, visible: false }))))
+    .onConflictDoUpdate({ target: [o.xtreamId, o.profileId], set: { visible: false } });
 }
 
 /** Streams as the import would have written them, each with its variant (`merge`), not read yet (`runNaming`). */
@@ -146,11 +162,10 @@ export async function seedItems(rows: ItemSeed[]) {
       })),
     )
     .returning({ id: schema.xtreamStreams.id, upstreamId: schema.xtreamStreams.upstreamId });
-  await db.insert(schema.catalogStreams).values(
-    rows.map((r, i) => ({
-      xtreamId: streams[i].id,
-      hidden: r.hidden ?? false,
-    })),
+  await db.insert(schema.catalogStreams).values(streams.map((s) => ({ xtreamId: s.id })));
+  await hideForAll(
+    streams.filter((_, i) => rows[i].hidden).map((s) => s.id),
+    true,
   );
   // A movie or a series seeded as matched has its TMDB title already, and one seeded as unmatched its
   // title without a card, as a past identification left them (TMDB asked). The others (pending) get

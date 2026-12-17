@@ -36,11 +36,9 @@ const Header = () => (
   </div>
 );
 
-/** The app's side of a stream: hidden by hand, left out by every filter, kept, or not judged yet. */
+/** The app's side of a stream: kept by a profile, left out by all of them, or not judged yet. */
 const State = ({ s }: { s: StreamRow }) =>
-  s.hidden ? (
-    <Badge tone="muted">masqué</Badge>
-  ) : s.filtered === null ? (
+  s.filtered === null ? (
     <Badge tone="warn">à juger</Badge>
   ) : s.filtered ? (
     <Badge tone="muted">écarté</Badge>

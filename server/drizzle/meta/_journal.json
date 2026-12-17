@@ -470,6 +470,13 @@
       "when": 1797538711053,
       "tag": "0066_filter-enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797540557956,
+      "tag": "0067_visibility-overrides",
+      "breakpoints": true
     }
   ]
 }

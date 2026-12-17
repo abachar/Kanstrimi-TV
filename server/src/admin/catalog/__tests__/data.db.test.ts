@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { db } from "@/db";
-import { compileQuery, runNaming, setItemHiddenManual } from "@/catalog";
+import { compileQuery, runNaming, setVisibilityOverride } from "@/catalog";
 import { withCatalogLock } from "@/catalog/lock";
-import { resetDb, closeDb, seedCategories, seedItems, groupAndFilter } from "@/test/db";
+import { PROFILE, resetDb, closeDb, seedCategories, seedItems, groupAndFilter } from "@/test/db";
 import { searchContents } from "../app-data";
 import { counts } from "../../dashboard/data";
 
@@ -27,7 +27,7 @@ afterAll(closeDb);
 
 /** How many films a search of the screen finds. */
 const found = async (q: string) => (await searchContents(db, "vod", compileQuery(q, { kind: "vod", lang: "fr-FR" })!, 0)).total;
-/** The switches recompute their content in the background, under the catalogue lock. */
+/** A choice by hand judges its content again in the background, under the catalogue lock. */
 const settled = () => withCatalogLock(async () => {});
 
 describe("admin catalogue", () => {
@@ -48,13 +48,13 @@ describe("admin catalogue", () => {
     expect(await found("mat")).toBe(1);
   });
 
-  it("the manual switch writes `hidden`, and the content follows", async () => {
+  it("hidden by hand from its only profile, a variant takes its content along; left to the filter, it comes back", async () => {
     const heat = (await searchContents(db, "vod", compileQuery("heat", { kind: "vod", lang: "fr-FR" })!, 0)).rows[0];
     const [variant] = await db.query.catalogStreams.findMany({ where: (v, { eq }) => eq(v.titleId, heat.id) });
-    await setItemHiddenManual(variant.xtreamId, true);
+    await setVisibilityOverride(variant.xtreamId, [PROFILE], "hidden");
     await settled();
     expect(await found("visible:oui")).toBe(2);
-    await setItemHiddenManual(variant.xtreamId, false);
+    await setVisibilityOverride(variant.xtreamId, [PROFILE], "auto");
     await settled();
     expect(await found("visible:oui")).toBe(3);
   });

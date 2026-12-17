@@ -10,7 +10,7 @@ import { GuideCard } from "./guide";
 import { claudeReading, fmt } from "../format";
 import { KEY_KIND_LABELS, MATCH_LABELS, MATCH_TONES } from "../labels";
 import { TmdbCell } from "../catalog/tmdb-cell";
-import { VisibilityToggle } from "../catalog/visibility";
+import { VisibilityMenu, visibilitySentence } from "../catalog/visibility";
 import { Badge, BUSY } from "../ui";
 import { Icon } from "../icons";
 import { ChannelCard } from "../channels/view";
@@ -233,7 +233,7 @@ export function MergeForm({ itemId, results }: { itemId: number; results?: Merge
   );
 }
 
-/** The columns of a variant's row, md+ (the summary and the header share them); the switch and the menu sit over its end. */
+/** The columns of a variant's row, md+ (the summary and the header share them); the visibility and the menu sit over its end. */
 const VROW =
   "grid grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm md:grid-cols-[1rem_minmax(0,5fr)_minmax(0,2fr)_minmax(0,1fr)_minmax(0,3fr)_minmax(0,2fr)_9.5rem]";
 const VCELL = "max-md:col-start-2";
@@ -321,16 +321,7 @@ function VariantRow({ v, open, alone, tmdbLang }: { v: VariantDetail; open: bool
                   ["tmdb_id", raw.tmdb ?? raw.tmdb_id],
                   ["Année", raw.year ?? raw.releaseDate ?? raw.release_date],
                   ["Note", raw.rating],
-                  [
-                    "Masquée",
-                    it.filtered === null
-                      ? "pas encore jugée par les filtres"
-                      : it.filtered
-                        ? "écartée par les filtres"
-                        : it.hidden
-                          ? "à la main"
-                          : null,
-                  ],
+                  ["Visibilité", visibilitySentence(v.visibility, it.filtered !== null)],
                 ]}
               />
               <details class="group">
@@ -345,9 +336,9 @@ function VariantRow({ v, open, alone, tmdbLang }: { v: VariantDetail; open: bool
           </div>
         </div>
       </details>
-      {/* Beside the summary, never inside: a click on the switch or the menu must not fold the row. */}
+      {/* Beside the summary, never inside: a click on the visibility or the menu must not fold the row. */}
       <div class="absolute end-3 top-1 flex h-9 items-center gap-1">
-        <VisibilityToggle id={it.id} filtered={it.filtered} hidden={it.hidden} catHidden={isCategoryHidden(cat)} short />
+        <VisibilityMenu id={it.id} filtered={it.filtered} catHidden={isCategoryHidden(cat)} states={v.visibility} />
         <GroupMenu v={v} alone={alone} />
       </div>
       <div id={`merge-slot-${it.id}`}></div>
@@ -357,8 +348,8 @@ function VariantRow({ v, open, alone, tmdbLang }: { v: VariantDetail; open: bool
 
 /** The sheet as the app receives it: picture, titles, what it plays in, its story; the bookkeeping on a grey line. */
 /**
- * Why a content is hidden, in a sentence: none of its versions served — left out by the filter, not
- * judged yet, hidden by hand, through its category, each cause named once. Null when visible.
+ * Why a content is hidden, in a sentence: none of its versions served — left out by the filters, not
+ * judged yet, hidden by hand from a profile, through its category, each cause named once. Null when visible.
  */
 function hidingReason(c: Content, variants: VariantDetail[]): string | null {
   if (c.visible) return null;
@@ -368,8 +359,7 @@ function hidingReason(c: Content, variants: VariantDetail[]): string | null {
     manual = 0;
   for (const v of variants) {
     if (v.item.filtered === null) unjudged++;
-    else if (v.item.filtered) filtered++;
-    else if (v.item.hidden) manual++;
+    else if (v.item.filtered) v.visibility.some((s) => s.choice === "hidden") ? manual++ : filtered++;
     else if (isCategoryHidden(v.category)) cats.add(v.category!.name);
   }
   const causes = [

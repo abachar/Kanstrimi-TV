@@ -158,7 +158,7 @@ export const xtreamStreams = pgTable(
 /**
  * What the catalogue decides about a stream, one row per entry that is not a separator, under the
  * stream's own id: created with its stream (`merge`), attached to its title by `group` (`attachTitles`) or
- * to its channel by `channels`, judged by `filters` (`filtered`). What identifies a title or a
+ * to its channel by `channels`, judged by `filters` (`filtered`: what each profile's filter, or its choice by hand, says). What identifies a title or a
  * channel is on the title or the channel. Read with its stream through `variants` (`db/variants.ts`).
  */
 export const catalogStreams = pgTable(
@@ -167,10 +167,8 @@ export const catalogStreams = pgTable(
     xtreamId: integer("xtream_id")
       .primaryKey()
       .references(() => xtreamStreams.id, { onDelete: "cascade" }),
-    /** Hidden by hand. */
-    hidden: boolean("hidden").default(false).notNull(),
     /**
-     * No profile's filter keeps it, written by the `filters` step. Null = not
+     * No profile keeps it (its filter, or its choice by hand), written by the `filters` step. Null = not
      * judged yet, a new version: left out until the filter has seen it.
      */
     filtered: boolean("filtered"),
@@ -508,7 +506,10 @@ export const appProfileFilters = pgTable(
   (t) => [primaryKey({ columns: [t.profileId, t.kind] })],
 );
 
-/** The streams a profile's filter keeps (a row = kept), by the stream's id; `catalog_streams.filtered` is « kept by no profile ». */
+/**
+ * The streams a profile keeps (a row = kept), by the stream's id: what its filter keeps, unless a choice
+ * by hand says otherwise (`app_profile_stream_overrides`); `catalog_streams.filtered` is « kept by no profile ».
+ */
 export const appProfileStreams = pgTable(
   "app_profile_streams",
   {
@@ -523,8 +524,26 @@ export const appProfileStreams = pgTable(
 );
 
 /**
+ * A stream shown to a profile, or hidden from it, by hand in the admin: `visible` true, the profile sees
+ * it whatever its filter says; false, it never does. No row: the filter decides. Read by the `filters` step.
+ */
+export const appProfileStreamOverrides = pgTable(
+  "app_profile_stream_overrides",
+  {
+    xtreamId: integer("xtream_id")
+      .notNull()
+      .references(() => xtreamStreams.id, { onDelete: "cascade" }),
+    profileId: integer("profile_id")
+      .notNull()
+      .references(() => appProfiles.id, { onDelete: "cascade" }),
+    visible: boolean("visible").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.xtreamId, t.profileId] })],
+);
+
+/**
  * The titles and the channels a profile sees (a row = visible): one of its versions kept by the
- * profile's filter and hidden neither by hand nor through its category. Rewritten with the aggregates
+ * profile (its filter, or by hand), its category not hidden, its provider enabled. Rewritten with the aggregates
  * (`refreshAggregates`); `visible` on the title or the channel is « seen by one profile at least ».
  */
 export const appProfileTitles = pgTable(

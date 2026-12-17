@@ -115,8 +115,8 @@ export async function refreshCards(contentIds: number[]) {
 }
 
 /**
- * Aggregates only, of every content or of `contentIds`: what the admin visibility switches and the
- * filters need. Takes no lock: its callers hold it. Returns the waitlist's arrivals.
+ * Aggregates only, of every content or of `contentIds`: what the filters and the admin's
+ * choices by hand need. Takes no lock: its callers hold it. Returns the waitlist's arrivals.
  */
 export function refreshVisibility(contentIds?: number[]): Promise<number> {
   return rewritingContents(() => refreshAggregates(contentIds));
@@ -575,8 +575,8 @@ async function refreshAggregates(onlyIds?: number[]): Promise<number> {
 
 /**
  * What each profile sees, from the same predicate: a title or a channel is visible to a profile when one
- * of its versions is kept by the profile's filter (`app_profile_streams`) and hidden neither by hand
- * nor through its category. Rows removed then added, only where it changed.
+ * of its versions is kept by the profile (`app_profile_streams`: its filter, or a choice by hand), its
+ * category not hidden, its provider enabled. Rows removed then added, only where it changed.
  */
 async function refreshProfileVisibility(onlyIds?: number[]) {
   const ids = onlyIds ? sql`${`{${onlyIds.join(",")}}`}::int[]` : null;
@@ -623,7 +623,7 @@ async function deleteOrphans(): Promise<number> {
 
 /**
  * Counters for the dashboard, over what the app sees: a content counts when one of its variants
- * is visible, and « several variants » means several visible ones (recomputed here: `source_count` only follows the switches after `refreshVisibility`).
+ * is visible, and « several variants » means several visible ones (recomputed here: `source_count` only follows the verdicts after `refreshVisibility`).
  * Sagas: the TMDB collections with at least two visible movies, as `/player/movies/sagas` lists them.
  */
 export async function groupingCounts() {
