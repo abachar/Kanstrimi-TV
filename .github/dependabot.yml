@@ -1,0 +1,38 @@
+version: 2
+
+# One grouped PR a week for minors and patches, one PR per major version.
+# Nothing merges by itself: a merge into main restarts the server.
+# The Apple app is absent: its Swift packages live in the Xcode project, with no Package.swift.
+updates:
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    groups:
+      mineures-et-correctifs:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    groups:
+      mineures-et-correctifs:
+        update-types: [minor, patch]
