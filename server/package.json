@@ -28,7 +28,7 @@
     "bcryptjs": "^3.0.3",
     "croner": "^10.0.1",
     "cronstrue": "^3.27.0",
-    "cropperjs": "^1.7.0",
+    "cropperjs": "^2.3.1",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.13.12",
     "lucide-static": "^1.48.0",
