@@ -112,6 +112,7 @@ final class PlayerService {
     /// The Direct preview's own hold, the same way (`LivePreview`).
     let previewGate: any ConnectionGate
     private let capabilities: VariantChooser.Capabilities
+    private let patience: Patience
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     private var startAttempts = 0
@@ -154,7 +155,16 @@ final class PlayerService {
     /// Called after every state, time or seek change: what mirrors playback elsewhere (PiP) listens here.
     var onPlaybackChanged: (() -> Void)?
 
-    static let startTimeout: Duration = .seconds(10)
+    /// How long the player waits before it calls a start failed, and how long a stream must play before its failed
+    /// attempts are forgotten; the tests shorten them.
+    nonisolated struct Patience: Sendable {
+        /// No picture after this long: the stream does not open.
+        var start: Duration = .seconds(10)
+        /// Films and episodes: a picture shows and the engine still fills its buffer, this long in all.
+        var slowStart: Duration = .seconds(45)
+        /// Seconds played since the opening before the attempts are counted from zero again.
+        var healthy: TimeInterval = 30
+    }
     static let progressInterval: Duration = .seconds(30)
     /// Without the start of the end credits, the « À suivre » card counts down the last seconds of the file; a second
     /// of black then marks the change.
@@ -176,7 +186,7 @@ final class PlayerService {
     static let scanRates: [TimeInterval] = [10, 30, 60, 120, 300]
 
     init(client: CatalogClient, preferences: Preferences, failedVariants: FailedVariantsStore, progressQueue: ProgressQueue,
-         capabilities: VariantChooser.Capabilities = .current, playback: (any PlaybackEngine)? = nil,
+         capabilities: VariantChooser.Capabilities = .current, patience: Patience = Patience(), playback: (any PlaybackEngine)? = nil,
          vignette: Vignette? = nil, connections: (() -> any ConnectionGate)? = nil) {
         let core = PlayerCore(ownsAudioSession: true)
         let makeGate = connections ?? { ProviderLease(client: client) }
@@ -191,6 +201,7 @@ final class PlayerService {
         self.failedVariants = failedVariants
         self.reporter = PlaybackReporter(client: client, queue: progressQueue)
         self.capabilities = capabilities
+        self.patience = patience
         observeEngine()
         // The vignette stopped while heard: the big video's sound comes back.
         self.vignette.onSilenced = { [weak self] in self?.playback.setVolume(1) }
@@ -265,6 +276,8 @@ final class PlayerService {
 
     /// Plays an explicit variant (picker, panel). Keeps the position when already playing the same content.
     func play(_ context: PlaybackContext, variant: Variant) {
+        // A choice made by hand: its attempts are its own.
+        startAttempts = 0
         let samePlayback = self.context?.content.id == context.content.id && phase != .idle
         let at = samePlayback ? time : context.resumeAt
         start(context, variant: variant, at: at)
@@ -466,7 +479,6 @@ final class PlayerService {
     func playInstead(_ v: Variant) {
         guard let context else { return }
         failure = nil
-        startAttempts = 0
         play(context, variant: v)
     }
 
@@ -660,7 +672,6 @@ final class PlayerService {
         guard !isStarted else { return }
         isStarted = true
         if isLive, liveWatchedFrom == nil { liveWatchedFrom = .now }
-        startAttempts = 0
         startDeadline?.cancel()
         if let variant { failedVariants.clear(variant.id) }
         fetchMarkers()
@@ -670,12 +681,15 @@ final class PlayerService {
     /// Once started, a variant that keeps rebuffering or stalling while playing is a failed one (the next
     /// equivalent, retry at the same position, then the dialog): the bandwidth at home is not the bottleneck,
     /// the stream is. One that closes the connection for good ends in `.ended` or `.error` instead,
-    /// handled in `handle(enginePhase:)`.
+    /// handled in `handle(enginePhase:)`. The failed attempts are forgotten only once the stream has played for
+    /// `patience.healthy`: one that shows a picture and dies again each time ends at the dialog like one that never
+    /// opens, instead of restarting for ever.
     private func armWatchdog() {
         watchdog?.cancel()
         let timeout = isLive ? Self.freezeTimeout : Self.vodFreezeTimeout
         watchdog = Task { [weak self] in
             var still: TimeInterval = 0
+            var played: TimeInterval = 0
             let tick: TimeInterval = 1
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(tick))
@@ -685,6 +699,10 @@ final class PlayerService {
                 if let lastSeek, Date.now.timeIntervalSince(lastSeek) < Self.vodFreezeTimeout { still = 0; continue }
                 switch playback.playbackPhase {
                 case .rebuffering, .stalled: still += tick
+                case .playing:
+                    still = 0
+                    played += tick
+                    if played >= patience.healthy { startAttempts = 0 }
                 default: still = 0
                 }
                 if still >= timeout {
@@ -696,13 +714,24 @@ final class PlayerService {
         }
     }
 
+    /// No picture after `patience.start`: the stream does not open. A film whose picture shows without playing yet
+    /// is the engine filling its buffer, on a link hardly faster than the file: reloading it throws away what was
+    /// fetched and waits the same again (a 4K film resumed at a slow provider reloaded every 10 s and never played),
+    /// so it gets `patience.slowStart` in all. A channel in that state is frozen: its wait stays the short one.
     private func armStartDeadline() {
         startDeadline?.cancel()
-        startDeadline = Task { [weak self] in
-            try? await Task.sleep(for: Self.startTimeout)
-            guard let self, !Task.isCancelled else { return }
+        startDeadline = Task { [weak self, patience] in
+            try? await Task.sleep(for: patience.start)
+            guard !Task.isCancelled, let filling = self?.isFillingWithPicture else { return }
+            if filling { try? await Task.sleep(for: patience.slowStart - patience.start) }
+            guard !Task.isCancelled, let self else { return }
             if !playback.hasFirstFrameReadyForDisplay || playback.playbackPhase != .playing { handleStreamFailure() }
         }
+    }
+
+    /// A film or an episode whose first picture is on screen while the engine has not started playing.
+    private var isFillingWithPicture: Bool {
+        !isLive && playback.hasFirstFrameReadyForDisplay && playback.playbackPhase != .playing
     }
 
     /// What follows a failed start or a freeze: the next equivalent variant, the same one again, or the dialog.

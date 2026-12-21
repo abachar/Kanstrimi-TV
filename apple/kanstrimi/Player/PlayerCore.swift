@@ -46,7 +46,13 @@ final class PlayerCore {
 
     /// One connection at most: the account allows a single stream, and this also stops the speculative parallel requests.
     static func options(live: Bool, preview: Bool) -> LoadOptions {
-        guard live else { return LoadOptions(maxConcurrentSourceRequests: 1) }
+        guard live else {
+            var options = LoadOptions(maxConcurrentSourceRequests: 1)
+            // AVPlayer shows the first picture, then holds it until it trusts the link: at a provider hardly faster
+            // than the film that lasts tens of seconds. The engine starts once 1.5 s is ahead and filling fast enough.
+            options.vodStartsPromptly = true
+            return options
+        }
         var options = LoadOptions(suppressDisplayCriteria: preview, isLive: true, liveJoinProfile: .fastZap, maxConcurrentSourceRequests: 1)
         // Decoded in the app: AVPlayer, fed by the engine's local HLS, waits for three whole GOPs before it starts (6 s on a
         // channel with long GOPs), and does not deinterlace 1080i on tvOS.

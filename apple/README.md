@@ -106,7 +106,10 @@ onglets sont `sidebarAdaptable` sur iOS : barre en bas sur l'iPhone, barre en ha
   dynamique et montage, chez un autre fournisseur), deux essais, puis le dialogue, qui propose « Réessayer » et toutes
   les autres variantes ; une reprise
   rouvre les liens du fournisseur tels quels (ils n'expirent pas), seul « Réessayer » les redemande au serveur
-  (`/playback`, `/channels/{id}`). Seuils dans `PlayerService`.
+  (`/playback`, `/channels/{id}`). Seuils dans `PlayerService` (`Patience`). Pas d'image après 10 s : panne. Un film
+  dont l'image est affichée mais qui remplit encore son tampon (un 4K chez un fournisseur à peine plus rapide que le
+  fichier) a 45 s en tout : le rouvrir jette ce qui est chargé et recommence la même attente. Les essais ne repartent
+  de zéro qu'après 30 s de lecture : un flux qui montre une image puis retombe finit au dialogue.
 - **Retour après 10 min d'absence** : l'accueil et le Direct se rechargent (`resumeRevision`). Une action qui échoue
   hors de la vue (Reprendre, lien, marquer vu) le dit par un message commun (`env.attempt`).
 - **Sous-titres** : dessinés par l'app (`SubtitleOverlay`), le moteur ne le fait pas ; placés sur le cadre de l'image.

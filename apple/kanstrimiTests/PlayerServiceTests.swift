@@ -199,6 +199,92 @@ struct PlayerServiceTests {
         player.stop()
     }
 
+    /// A player of its own on the same fake engine, with the waits shortened; the struct's stays idle and hears nothing.
+    private func impatient(start: Duration = .milliseconds(200), slowStart: Duration = .milliseconds(900),
+                           healthy: TimeInterval = 30) -> PlayerService {
+        PlayerService(client: client, preferences: Preferences(defaults: UserDefaults(suiteName: "player-tests-\(UUID().uuidString)")!),
+                      failedVariants: FailedVariantsStore(), progressQueue: ProgressQueue(fileURL: Fixtures.tempFile("queue")),
+                      patience: .init(start: start, slowStart: slowStart, healthy: healthy), playback: engine,
+                      vignette: Vignette(makeEngine: { [inset] in inset }), connections: { FakeConnectionGate() })
+    }
+
+    @Test("Aucune image au délai de démarrage : le flux est rouvert")
+    func noPictureIsReloaded() async throws {
+        let player = impatient()
+        player.play(Self.film(streams: ["a"]))
+        engine.emit(.loading)
+        try await settle { engine.loads.count == 2 }
+        player.stop()
+    }
+
+    @Test("Image affichée, tampon en cours : le film n'est pas rouvert au délai de démarrage et finit par partir")
+    func pictureFillingIsNotReloaded() async throws {
+        let player = impatient()
+        player.play(Self.film(streams: ["a"]))
+        engine.emit(.loading)
+        engine.hasFirstFrameReadyForDisplay = true
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(engine.loads.count == 1)
+        #expect(player.phase == .opening)
+        engine.emit(.playing)
+        try await settle { player.phase == .playing }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(engine.loads.count == 1)
+        #expect(player.failure == nil)
+        player.stop()
+    }
+
+    @Test("Image affichée qui ne part jamais : le film est rouvert au bout du délai long")
+    func pictureNeverPlayingIsReloaded() async throws {
+        let player = impatient()
+        player.play(Self.film(streams: ["a"]))
+        engine.emit(.loading)
+        engine.hasFirstFrameReadyForDisplay = true
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(engine.loads.count == 1)
+        try await settle { engine.loads.count == 2 }
+        player.stop()
+    }
+
+    @Test("Un flux qui montre une image puis coupe, à chaque fois : deux nouveaux essais, puis le dialogue d'échec")
+    func pictureThenCutEndsAtTheDialog() async throws {
+        player.play(Self.film(streams: ["a"]))
+        for n in 2...3 {
+            engine.emit(.playing)
+            try await settle { player.phase == .playing }
+            engine.emit(.ended)
+            try await settle { engine.loads.count == n }
+        }
+        engine.emit(.playing)
+        try await settle { player.phase == .playing }
+        engine.emit(.ended)
+        try await settle { player.phase == .failed }
+        #expect(engine.loads.count == 3)
+        #expect(player.failure != nil)
+        player.stop()
+    }
+
+    @Test("Après une lecture saine, les essais ratés sont oubliés : une coupure rouvre le flux")
+    func healthyPlaybackForgetsAttempts() async throws {
+        let player = impatient(start: .seconds(10), slowStart: .seconds(45), healthy: 1)
+        player.play(Self.film(streams: ["a"]))
+        for n in 2...3 {
+            engine.emit(.playing)
+            try await settle { player.phase == .playing }
+            engine.emit(.ended)
+            try await settle { engine.loads.count == n }
+        }
+        engine.emit(.playing)
+        try await settle { player.phase == .playing }
+        // The watchdog counts the seconds played, one tick a second.
+        try await Task.sleep(for: .milliseconds(2300))
+        engine.emit(.ended)
+        try await settle { engine.loads.count == 4 }
+        #expect(player.phase == .opening)
+        #expect(player.failure == nil)
+        player.stop()
+    }
+
     @Test("Un titre choisi dans un panneau ne se lance pas si le lecteur a été quitté entre-temps")
     func pickedTitleIsDroppedAfterQuit() async {
         player.play(Self.film(streams: ["a"]))
